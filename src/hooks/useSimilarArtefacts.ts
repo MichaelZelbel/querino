@@ -6,6 +6,7 @@ export type SimilarArtefactType =
 
 export interface SimilarPrompt {
   id: string;
+  slug?: string | null;
   title: string;
   description: string;
   category: string;
@@ -20,6 +21,7 @@ export interface SimilarPrompt {
 
 export interface SimilarSkill {
   id: string;
+  slug?: string | null;
   title: string;
   description: string | null;
   author_id: string | null;
@@ -30,6 +32,7 @@ export interface SimilarSkill {
 
 export interface SimilarWorkflow {
   id: string;
+  slug?: string | null;
   title: string;
   description: string | null;
   author_id: string | null;
@@ -40,6 +43,7 @@ export interface SimilarWorkflow {
 
 export interface SimilarPromptKit {
   id: string;
+  slug?: string | null;
   title: string;
   description: string | null;
   author_id: string | null;

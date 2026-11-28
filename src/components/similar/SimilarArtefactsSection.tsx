@@ -13,6 +13,7 @@ import type { SimilarArtefactType } from "@/hooks/useSimilarArtefacts";
 
 interface SimilarItem {
   id: string;
+  slug?: string | null;
   title: string;
   description: string | null;
   category?: string;
@@ -89,7 +90,7 @@ export function SimilarArtefactsSection({
         {loading
           ? Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
           : items.slice(0, 6).map((item) => (
-              <Link key={item.id} to={`${basePath}/${item.id}`}>
+              <Link key={item.id} to={`${basePath}/${item.slug || item.id}`}>
                 <Card className="overflow-hidden transition-all hover:border-primary/50 hover:shadow-md h-full">
                   <CardContent className="p-4">
                     <div className="mb-2 flex items-center gap-2">
