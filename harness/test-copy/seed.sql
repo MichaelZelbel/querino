@@ -148,6 +148,38 @@ insert into public.skills (id, author_id, title, slug, description, content, cat
  E'# Reader unpublished skill\n\nNot published.\n',
  'education', '{private}', false, '2026-02-03T10:00:00Z', '2026-02-03T10:00:00Z');
 
+-- ── Data the visitor checks need to reach their deciding step ─────────────
+-- A renamed prompt and a renamed kit (their old addresses must still lead to
+-- them), a title with quotes, an ampersand and accents, tags with a space and
+-- with an accent, and a public collection that also holds a private item
+-- (a visitor must never see that item).
+
+insert into public.prompts (id, author_id, title, slug, description, content, category, tags, is_public, published_at, created_at, updated_at) values
+('0b000000-0000-4000-a000-000000000105', '0a000000-0000-4000-a000-000000000001',
+ '"Fix it" & ship: a café owner''s résumé check', 'fix-it-and-ship-a-cafe-owners-resume-check',
+ 'Checks a café owner''s résumé for the "small" details & the big gaps.',
+ E'Read the résumé below as a hiring manager at a busy café would. Name the three details that would make you call this person, and the two gaps that would stop you.\n\nRésumé:\n{{resume}}',
+ 'business', '{"prompt engineering",café,resume}', true, '2026-01-12T10:00:00Z', '2026-01-12T10:00:00Z', '2026-01-12T10:00:00Z');
+
+update public.prompts set tags = tags || '{"prompt engineering"}'::text[]
+ where id = '0b000000-0000-4000-a000-000000000103';
+
+insert into public.prompt_slug_redirects (prompt_id, old_slug, created_at) values
+('0b000000-0000-4000-a000-000000000101', 'summarise-meeting-notes', '2026-01-02T12:00:00Z');
+
+insert into public.prompt_kit_slug_redirects (prompt_kit_id, old_slug, created_at) values
+('0b000000-0000-4000-a000-000000000401', 'launch-week-kit', '2026-01-10T12:00:00Z');
+
+insert into public.collections (id, owner_id, title, description, is_public, created_at, updated_at) values
+('0b000000-0000-4000-a000-000000000502', '0a000000-0000-4000-a000-000000000001',
+ 'Code review set', 'A public collection that also holds one of test-author''s private prompts.',
+ true, '2026-01-13T10:00:00Z', '2026-01-13T10:00:00Z');
+
+insert into public.collection_items (collection_id, item_type, item_id, sort_order) values
+('0b000000-0000-4000-a000-000000000502', 'prompt', '0b000000-0000-4000-a000-000000000102', 0),
+('0b000000-0000-4000-a000-000000000502', 'prompt', '0b000000-0000-4000-a000-000000000104', 1),
+('0b000000-0000-4000-a000-000000000502', 'skill',  '0b000000-0000-4000-a000-000000000201', 2);
+
 -- ── The moderation queue ───────────────────────────────────────────────────
 -- Publishing queued every item above for the AI moderation worker. They are
 -- marked reviewed here, as if it had passed them, so starting a copy spends
