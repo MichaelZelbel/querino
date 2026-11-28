@@ -9,7 +9,7 @@ import { loadWorkflow } from "@/lib/route-loaders";
 import { loadRememberingMiss } from "@/hooks/useRouteLoaderData";
 import { WorkflowDetailSkeleton } from "@/pages/WorkflowDetail";
 
-export const Route = createFileRoute("/workflows/by-slug/$slug")({
+export const Route = createFileRoute("/workflows/by-slug/$slug/view")({
   loader: ({ params, route }) =>
     loadRememberingMiss(route.id, params.slug, () =>
       loadWorkflow(params.slug, true),

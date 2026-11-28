@@ -9,7 +9,7 @@ import { loadPromptKit } from "@/lib/route-loaders";
 import { loadRememberingMiss } from "@/hooks/useRouteLoaderData";
 import { PromptKitDetailSkeleton } from "@/pages/PromptKitDetail";
 
-export const Route = createFileRoute("/prompt-kits/by-slug/$slug")({
+export const Route = createFileRoute("/prompt-kits/by-slug/$slug/view")({
   loader: ({ params, route }) =>
     loadRememberingMiss(route.id, params.slug, () =>
       loadPromptKit(params.slug, true),

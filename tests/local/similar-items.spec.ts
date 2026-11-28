@@ -1,4 +1,10 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 // Run against a disposable test copy with harness/test-copy.sh env exported.
 // Provision via the local service role. The assertions use visitor REST and the browser.
@@ -82,6 +88,75 @@ async function rest(
   return response;
 }
 
+async function clickAndObserveTransition(
+  page: Page,
+  card: Locator,
+  table: string,
+  slug: string,
+  path: string,
+  title: string,
+  pendingScreenshot?: string,
+) {
+  const destinationQuery = (url: URL) =>
+    url.pathname === `/rest/v1/${table}` &&
+    url.searchParams.get("slug") === `eq.${slug}`;
+  let release: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(destinationQuery, async (route) => {
+    await held;
+    await route.continue();
+  });
+
+  // Observe every rendered state from the URL change through arrival. Hold
+  // the real request so even a fast local database cannot hide a stale page.
+  const samples = await page.evaluateHandle(
+    ({ path, title }) => {
+      const headings: string[] = [];
+      function sample() {
+        if (location.pathname === path) {
+          const heading =
+            document.querySelector("main h1")?.textContent?.trim() ?? "";
+          headings.push(heading);
+          if (heading === title) return;
+        }
+        requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+      return headings;
+    },
+    { path, title },
+  );
+
+  try {
+    await Promise.all([
+      page.waitForRequest((request) =>
+        destinationQuery(new URL(request.url())),
+      ),
+      card.click(),
+    ]);
+    await expect(page).toHaveURL(new URL(path, page.url()).href);
+    await expect
+      .poll(() => samples.evaluate((frames) => frames.length))
+      .toBeGreaterThanOrEqual(8);
+    if (pendingScreenshot) await page.screenshot({ path: pendingScreenshot });
+    release();
+    await expect
+      .poll(() => samples.evaluate((frames) => frames.at(-1)))
+      .toBe(title);
+    const headings = await samples.jsonValue();
+    expect([...new Set(headings.slice(0, -1))]).toEqual([""]);
+    console.log(
+      `${table}: ${headings.length - 1} destination frames without a heading, then "${title}"`,
+    );
+  } finally {
+    release();
+    await page.unroute(destinationQuery);
+    await samples.dispose();
+  }
+}
+
 test.beforeAll(async ({ request, baseURL }) => {
   const app = localUrl(baseURL);
   // Check the actual app's public client points at this copy before using it.
@@ -139,11 +214,12 @@ for (const [
     const cases: Array<[string | null, string]> = [
       [matchSlug, `/${kind}/${matchSlug}`],
       [delimiterSlug, `/${kind}/related%2F%C3%A9%23question%3Fpractice`],
-      ["new", `/${kind}/by-slug/new`],
-      [sourceId, `/${kind}/by-slug/${sourceId}`],
+      ["new", `/${kind}/by-slug/new/view`],
+      [sourceId, `/${kind}/by-slug/${sourceId}/view`],
       [slugless, `/${kind}/${matchId}`],
     ];
-    if (table === "prompts") cases.push(["wizard", "/prompts/by-slug/wizard"]);
+    if (table === "prompts")
+      cases.push(["wizard", "/prompts/by-slug/wizard/view"]);
 
     try {
       const legacy = await page.request.get(`/${kind}/${sourceId}`, {
@@ -164,7 +240,31 @@ for (const [
           const direct = await page.request.get(path, { maxRedirects: 0 });
           expect(direct.status()).toBe(200);
           expect(await direct.text()).toContain(title);
-          await card.click();
+          if (slug === "new") {
+            const oldAddress = await page.request.get(`/${kind}/${matchId}`, {
+              maxRedirects: 0,
+            });
+            expect(oldAddress.status()).toBe(301);
+            expect(oldAddress.headers().location).toBe(path);
+          }
+          if (
+            slug === matchSlug ||
+            (table === "prompt_kits" && slug === "new")
+          ) {
+            await clickAndObserveTransition(
+              page,
+              card,
+              table,
+              slug,
+              path,
+              title,
+              table === "prompt_kits" && slug === matchSlug
+                ? testInfo.outputPath("kit-pending.png")
+                : undefined,
+            );
+          } else {
+            await card.click();
+          }
           await expect(page).toHaveURL(new URL(path, page.url()).href);
           await expect(
             page.getByRole("heading", { level: 1, name: title, exact: true }),
@@ -195,7 +295,7 @@ for (const [
         // Published team rows can be readable through existing detail RLS, but
         // still never belong in Similar Items. Verify nonpublic team rows too.
         if (state.team_id) await patch(matchId, { [publicColumn]: false });
-        const hidden = await page.request.get(`/${kind}/by-slug/new`, {
+        const hidden = await page.request.get(`/${kind}/by-slug/new/view`, {
           maxRedirects: 0,
         });
         expect(hidden.status()).toBe(404);
@@ -283,6 +383,42 @@ for (const account of ["AUTHOR", "READER"]) {
         page.getByRole("link", { name: new RegExp(title) }),
       ).toHaveAttribute("href", `/${kind}/${matchSlug}`);
       console.log(`${kind}: signed-in ${role} member sees the matching card`);
+
+      if (account === "AUTHOR" && table !== "prompts") {
+        await test.step(`${kind}: owner can edit an item with slug by-slug`, async () => {
+          const patchSource = (slug: string) =>
+            rest(
+              request,
+              `${table}?id=eq.${fixtureId(source)}`,
+              "PATCH",
+              { slug },
+              true,
+            );
+          await patchSource("by-slug");
+          try {
+            await page.goto(`/${kind}/by-slug`);
+            const sourceTitle = await page
+              .getByRole("heading", { level: 1 })
+              .innerText();
+            const edit = page.getByRole("link", {
+              name: /^Edit (Prompt|Skill|Workflow|Kit)$/,
+            });
+            await expect(edit).toHaveAttribute("href", `/${kind}/by-slug/edit`);
+            await edit.click();
+            await expect(page).toHaveURL(
+              new URL(`/${kind}/by-slug/edit`, page.url()).href,
+            );
+            await expect(
+              page.getByLabel("Title *", { exact: true }),
+            ).toHaveValue(sourceTitle);
+            console.log(
+              `${kind}: owner Edit link opened the editor with "${sourceTitle}"`,
+            );
+          } finally {
+            await patchSource(sourceSlug);
+          }
+        });
+      }
     }
   });
 }

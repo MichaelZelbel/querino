@@ -77,11 +77,12 @@ export const ARTIFACT_DETAIL_ROUTE = {
   prompt_kits: "/prompt-kits/$slug",
 } as const satisfies Record<ArtifactListTable, string>;
 
+// The extra segment keeps these routes disjoint from /<kind>/<slug>/edit.
 const ARTIFACT_SLUG_ONLY_ROUTE = {
-  prompts: "/prompts/by-slug/$slug",
-  skills: "/skills/by-slug/$slug",
-  workflows: "/workflows/by-slug/$slug",
-  prompt_kits: "/prompt-kits/by-slug/$slug",
+  prompts: "/prompts/by-slug/$slug/view",
+  skills: "/skills/by-slug/$slug/view",
+  workflows: "/workflows/by-slug/$slug/view",
+  prompt_kits: "/prompt-kits/by-slug/$slug/view",
 } as const satisfies Record<ArtifactListTable, string>;
 
 /** Creation routes and legacy ID addresses keep their existing meanings. */

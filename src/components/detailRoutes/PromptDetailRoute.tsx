@@ -11,7 +11,10 @@ import {
 import { artifactDetailPath } from "@/lib/artifactListColumns";
 import type { LoadedArtefact } from "@/lib/route-loaders";
 import { creativeWorkJsonLd, pageHead, privateHead } from "@/lib/seo";
-import { useSignedInRetry } from "@/hooks/useRouteLoaderData";
+import {
+  useDetailAddressMatches,
+  useSignedInRetry,
+} from "@/hooks/useRouteLoaderData";
 import { RouteErrorPage } from "@/components/layout/RouteErrorPage";
 
 export function PromptDetailHead({
@@ -46,10 +49,13 @@ export function PromptDetailRoute() {
   // The loader's row is the page's row; the page makes no fetch of its own.
   // The key remounts the page per slug, so a client-side move from one prompt
   // to another starts with fresh page state (copied flags, open dialogs).
-  const { slug } = useMatch({ strict: false }).params as { slug: string };
+  const { routeId, params } = useMatch({ strict: false });
+  const { slug } = params as { slug: string };
+  const addressMatches = useDetailAddressMatches(routeId, slug);
   const prompt = useLoaderData({
     strict: false,
   }) as unknown as PromptWithAuthor;
+  if (!addressMatches) return <PromptDetailSkeleton />;
   return <PromptDetail key={slug} prompt={prompt} />;
 }
 

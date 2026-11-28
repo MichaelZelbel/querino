@@ -36,7 +36,7 @@ Deno.test(
     const id = "0b000000-0000-4000-a000-000000000101";
     assertEquals(
       artifactDetailPath("prompts", { id, slug: "wizard" }),
-      "/prompts/by-slug/wizard",
+      "/prompts/by-slug/wizard/view",
     );
     assertEquals(
       artifactDetailPath("skills", { id, slug: "wizard" }),
@@ -44,11 +44,11 @@ Deno.test(
     );
     assertEquals(
       artifactDetailPath("workflows", { id, slug: "New" }),
-      "/workflows/by-slug/New",
+      "/workflows/by-slug/New/view",
     );
     assertEquals(
       artifactDetailPath("prompt_kits", { id, slug: id }),
-      `/prompt-kits/by-slug/${id}`,
+      `/prompt-kits/by-slug/${id}/view`,
     );
   },
 );
