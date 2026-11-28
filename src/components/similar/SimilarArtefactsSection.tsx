@@ -1,4 +1,8 @@
-import { Link } from "@/lib/router-compat";
+import { Link } from "@tanstack/react-router";
+import {
+  artifactDetailLocation,
+  type ArtifactListTable,
+} from "@/lib/artifactListColumns";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,17 +13,10 @@ import {
   Package,
   Workflow as WorkflowIcon,
 } from "lucide-react";
-import type { SimilarArtefactType } from "@/hooks/useSimilarArtefacts";
-
-interface SimilarItem {
-  id: string;
-  slug?: string | null;
-  title: string;
-  description: string | null;
-  category?: string;
-  rating_avg?: number;
-  rating_count?: number;
-}
+import type {
+  SimilarArtefactType,
+  SimilarItem,
+} from "@/hooks/useSimilarArtefacts";
 
 interface SimilarArtefactsSectionProps {
   type: SimilarArtefactType;
@@ -29,30 +26,35 @@ interface SimilarArtefactsSectionProps {
 
 const SECTION: Record<
   SimilarArtefactType,
-  { title: string; label: string; basePath: string; icon: React.ElementType }
+  {
+    title: string;
+    label: string;
+    table: ArtifactListTable;
+    icon: React.ElementType;
+  }
 > = {
   prompt: {
     title: "Similar Prompts",
     label: "Prompt",
-    basePath: "/prompts",
+    table: "prompts",
     icon: Sparkles,
   },
   skill: {
     title: "Similar Skills",
     label: "Skill",
-    basePath: "/skills",
+    table: "skills",
     icon: BookOpen,
   },
   workflow: {
     title: "Similar Workflows",
     label: "Workflow",
-    basePath: "/workflows",
+    table: "workflows",
     icon: WorkflowIcon,
   },
   "prompt-kit": {
     title: "Similar Prompt Kits",
     label: "Prompt Kit",
-    basePath: "/prompt-kits",
+    table: "prompt_kits",
     icon: Package,
   },
 };
@@ -74,7 +76,7 @@ export function SimilarArtefactsSection({
   items,
   loading,
 }: SimilarArtefactsSectionProps) {
-  const { title, label, basePath, icon: Icon } = SECTION[type];
+  const { title, label, table, icon: Icon } = SECTION[type];
 
   if (!loading && items.length === 0) {
     return null;
@@ -90,11 +92,11 @@ export function SimilarArtefactsSection({
         {loading
           ? Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)
           : items.slice(0, 6).map((item) => (
-              <Link key={item.id} to={`${basePath}/${item.slug || item.id}`}>
+              <Link key={item.id} {...artifactDetailLocation(table, item)}>
                 <Card className="overflow-hidden transition-all hover:border-primary/50 hover:shadow-md h-full">
                   <CardContent className="p-4">
                     <div className="mb-2 flex items-center gap-2">
-                      {item.category ? (
+                      {"category" in item && item.category ? (
                         <Badge
                           variant="secondary"
                           className="text-xs capitalize"
@@ -107,7 +109,7 @@ export function SimilarArtefactsSection({
                           {label}
                         </Badge>
                       )}
-                      {!!item.rating_count && (
+                      {"rating_count" in item && !!item.rating_count && (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground">
                           <Star className="h-3 w-3 fill-yellow-400 text-yellow-400" />
                           {item.rating_avg?.toFixed(1)}

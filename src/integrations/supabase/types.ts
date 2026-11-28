@@ -2805,7 +2805,6 @@ export type Database = {
           description: string
           id: string
           similarity: number
-          slug: string
           tags: string[]
           team_id: string
           title: string
@@ -2822,7 +2821,6 @@ export type Database = {
           rating_avg: number
           rating_count: number
           similarity: number
-          slug: string
           tags: string[]
           team_id: string
           title: string
@@ -2835,7 +2833,6 @@ export type Database = {
           description: string
           id: string
           similarity: number
-          slug: string
           tags: string[]
           team_id: string
           title: string
@@ -2848,7 +2845,6 @@ export type Database = {
           description: string
           id: string
           similarity: number
-          slug: string
           tags: string[]
           team_id: string
           title: string

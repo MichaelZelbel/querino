@@ -55,16 +55,20 @@ import { Route as LibrarySlugEditRouteImport } from './routes/library/$slug.edit
 import { Route as LibrarySlugVersionsRouteImport } from './routes/library/$slug.versions'
 import { Route as PromptKitsSlugIndexRouteImport } from './routes/prompt-kits/$slug.index'
 import { Route as PromptKitsSlugEditRouteImport } from './routes/prompt-kits/$slug.edit'
+import { Route as PromptKitsBySlugSlugRouteImport } from './routes/prompt-kits/by-slug.$slug'
 import { Route as PromptsSlugIndexRouteImport } from './routes/prompts/$slug.index'
 import { Route as PromptsSlugEditRouteImport } from './routes/prompts/$slug.edit'
+import { Route as PromptsBySlugSlugRouteImport } from './routes/prompts/by-slug.$slug'
 import { Route as SkillsSlugIndexRouteImport } from './routes/skills/$slug.index'
 import { Route as SkillsSlugEditRouteImport } from './routes/skills/$slug.edit'
+import { Route as SkillsBySlugSlugRouteImport } from './routes/skills/by-slug.$slug'
 import { Route as TeamIdActivityRouteImport } from './routes/team/$id.activity'
 import { Route as TeamIdSettingsRouteImport } from './routes/team/$id.settings'
 import { Route as UUsernameIndexRouteImport } from './routes/u/$username.index'
 import { Route as UUsernameActivityRouteImport } from './routes/u/$username.activity'
 import { Route as WorkflowsSlugIndexRouteImport } from './routes/workflows/$slug.index'
 import { Route as WorkflowsSlugEditRouteImport } from './routes/workflows/$slug.edit'
+import { Route as WorkflowsBySlugSlugRouteImport } from './routes/workflows/by-slug.$slug'
 import { Route as BlogAdminPostsIndexRouteImport } from './routes/blog/admin/posts/index'
 import { Route as BlogAdminPostsNewRouteImport } from './routes/blog/admin/posts/new'
 import { Route as BlogAdminPostsIdEditRouteImport } from './routes/blog/admin/posts/$id.edit'
@@ -299,6 +303,11 @@ const PromptKitsSlugEditRoute = PromptKitsSlugEditRouteImport.update({
   path: '/prompt-kits/$slug/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PromptKitsBySlugSlugRoute = PromptKitsBySlugSlugRouteImport.update({
+  id: '/prompt-kits/by-slug/$slug',
+  path: '/prompt-kits/by-slug/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PromptsSlugIndexRoute = PromptsSlugIndexRouteImport.update({
   id: '/prompts/$slug/',
   path: '/prompts/$slug/',
@@ -309,6 +318,11 @@ const PromptsSlugEditRoute = PromptsSlugEditRouteImport.update({
   path: '/prompts/$slug/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PromptsBySlugSlugRoute = PromptsBySlugSlugRouteImport.update({
+  id: '/prompts/by-slug/$slug',
+  path: '/prompts/by-slug/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SkillsSlugIndexRoute = SkillsSlugIndexRouteImport.update({
   id: '/skills/$slug/',
   path: '/skills/$slug/',
@@ -317,6 +331,11 @@ const SkillsSlugIndexRoute = SkillsSlugIndexRouteImport.update({
 const SkillsSlugEditRoute = SkillsSlugEditRouteImport.update({
   id: '/skills/$slug/edit',
   path: '/skills/$slug/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SkillsBySlugSlugRoute = SkillsBySlugSlugRouteImport.update({
+  id: '/skills/by-slug/$slug',
+  path: '/skills/by-slug/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamIdActivityRoute = TeamIdActivityRouteImport.update({
@@ -347,6 +366,11 @@ const WorkflowsSlugIndexRoute = WorkflowsSlugIndexRouteImport.update({
 const WorkflowsSlugEditRoute = WorkflowsSlugEditRouteImport.update({
   id: '/workflows/$slug/edit',
   path: '/workflows/$slug/edit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkflowsBySlugSlugRoute = WorkflowsBySlugSlugRouteImport.update({
+  id: '/workflows/by-slug/$slug',
+  path: '/workflows/by-slug/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BlogAdminPostsIndexRoute = BlogAdminPostsIndexRouteImport.update({
@@ -409,12 +433,16 @@ export interface FileRoutesByFullPath {
   '/library/$slug/edit': typeof LibrarySlugEditRoute
   '/library/$slug/versions': typeof LibrarySlugVersionsRoute
   '/prompt-kits/$slug/edit': typeof PromptKitsSlugEditRoute
+  '/prompt-kits/by-slug/$slug': typeof PromptKitsBySlugSlugRoute
   '/prompts/$slug/edit': typeof PromptsSlugEditRoute
+  '/prompts/by-slug/$slug': typeof PromptsBySlugSlugRoute
   '/skills/$slug/edit': typeof SkillsSlugEditRoute
+  '/skills/by-slug/$slug': typeof SkillsBySlugSlugRoute
   '/team/$id/activity': typeof TeamIdActivityRoute
   '/team/$id/settings': typeof TeamIdSettingsRoute
   '/u/$username/activity': typeof UUsernameActivityRoute
   '/workflows/$slug/edit': typeof WorkflowsSlugEditRoute
+  '/workflows/by-slug/$slug': typeof WorkflowsBySlugSlugRoute
   '/blog/admin/': typeof BlogAdminIndexRoute
   '/collections/$id/': typeof CollectionsIdIndexRoute
   '/prompt-kits/$slug/': typeof PromptKitsSlugIndexRoute
@@ -470,12 +498,16 @@ export interface FileRoutesByTo {
   '/library/$slug/edit': typeof LibrarySlugEditRoute
   '/library/$slug/versions': typeof LibrarySlugVersionsRoute
   '/prompt-kits/$slug/edit': typeof PromptKitsSlugEditRoute
+  '/prompt-kits/by-slug/$slug': typeof PromptKitsBySlugSlugRoute
   '/prompts/$slug/edit': typeof PromptsSlugEditRoute
+  '/prompts/by-slug/$slug': typeof PromptsBySlugSlugRoute
   '/skills/$slug/edit': typeof SkillsSlugEditRoute
+  '/skills/by-slug/$slug': typeof SkillsBySlugSlugRoute
   '/team/$id/activity': typeof TeamIdActivityRoute
   '/team/$id/settings': typeof TeamIdSettingsRoute
   '/u/$username/activity': typeof UUsernameActivityRoute
   '/workflows/$slug/edit': typeof WorkflowsSlugEditRoute
+  '/workflows/by-slug/$slug': typeof WorkflowsBySlugSlugRoute
   '/blog/admin': typeof BlogAdminIndexRoute
   '/collections/$id': typeof CollectionsIdIndexRoute
   '/prompt-kits/$slug': typeof PromptKitsSlugIndexRoute
@@ -532,12 +564,16 @@ export interface FileRoutesById {
   '/library/$slug/edit': typeof LibrarySlugEditRoute
   '/library/$slug/versions': typeof LibrarySlugVersionsRoute
   '/prompt-kits/$slug/edit': typeof PromptKitsSlugEditRoute
+  '/prompt-kits/by-slug/$slug': typeof PromptKitsBySlugSlugRoute
   '/prompts/$slug/edit': typeof PromptsSlugEditRoute
+  '/prompts/by-slug/$slug': typeof PromptsBySlugSlugRoute
   '/skills/$slug/edit': typeof SkillsSlugEditRoute
+  '/skills/by-slug/$slug': typeof SkillsBySlugSlugRoute
   '/team/$id/activity': typeof TeamIdActivityRoute
   '/team/$id/settings': typeof TeamIdSettingsRoute
   '/u/$username/activity': typeof UUsernameActivityRoute
   '/workflows/$slug/edit': typeof WorkflowsSlugEditRoute
+  '/workflows/by-slug/$slug': typeof WorkflowsBySlugSlugRoute
   '/blog/admin/': typeof BlogAdminIndexRoute
   '/collections/$id/': typeof CollectionsIdIndexRoute
   '/prompt-kits/$slug/': typeof PromptKitsSlugIndexRoute
@@ -595,12 +631,16 @@ export interface FileRouteTypes {
     | '/library/$slug/edit'
     | '/library/$slug/versions'
     | '/prompt-kits/$slug/edit'
+    | '/prompt-kits/by-slug/$slug'
     | '/prompts/$slug/edit'
+    | '/prompts/by-slug/$slug'
     | '/skills/$slug/edit'
+    | '/skills/by-slug/$slug'
     | '/team/$id/activity'
     | '/team/$id/settings'
     | '/u/$username/activity'
     | '/workflows/$slug/edit'
+    | '/workflows/by-slug/$slug'
     | '/blog/admin/'
     | '/collections/$id/'
     | '/prompt-kits/$slug/'
@@ -656,12 +696,16 @@ export interface FileRouteTypes {
     | '/library/$slug/edit'
     | '/library/$slug/versions'
     | '/prompt-kits/$slug/edit'
+    | '/prompt-kits/by-slug/$slug'
     | '/prompts/$slug/edit'
+    | '/prompts/by-slug/$slug'
     | '/skills/$slug/edit'
+    | '/skills/by-slug/$slug'
     | '/team/$id/activity'
     | '/team/$id/settings'
     | '/u/$username/activity'
     | '/workflows/$slug/edit'
+    | '/workflows/by-slug/$slug'
     | '/blog/admin'
     | '/collections/$id'
     | '/prompt-kits/$slug'
@@ -717,12 +761,16 @@ export interface FileRouteTypes {
     | '/library/$slug/edit'
     | '/library/$slug/versions'
     | '/prompt-kits/$slug/edit'
+    | '/prompt-kits/by-slug/$slug'
     | '/prompts/$slug/edit'
+    | '/prompts/by-slug/$slug'
     | '/skills/$slug/edit'
+    | '/skills/by-slug/$slug'
     | '/team/$id/activity'
     | '/team/$id/settings'
     | '/u/$username/activity'
     | '/workflows/$slug/edit'
+    | '/workflows/by-slug/$slug'
     | '/blog/admin/'
     | '/collections/$id/'
     | '/prompt-kits/$slug/'
@@ -779,12 +827,16 @@ export interface RootRouteChildren {
   LibrarySlugEditRoute: typeof LibrarySlugEditRoute
   LibrarySlugVersionsRoute: typeof LibrarySlugVersionsRoute
   PromptKitsSlugEditRoute: typeof PromptKitsSlugEditRoute
+  PromptKitsBySlugSlugRoute: typeof PromptKitsBySlugSlugRoute
   PromptsSlugEditRoute: typeof PromptsSlugEditRoute
+  PromptsBySlugSlugRoute: typeof PromptsBySlugSlugRoute
   SkillsSlugEditRoute: typeof SkillsSlugEditRoute
+  SkillsBySlugSlugRoute: typeof SkillsBySlugSlugRoute
   TeamIdActivityRoute: typeof TeamIdActivityRoute
   TeamIdSettingsRoute: typeof TeamIdSettingsRoute
   UUsernameActivityRoute: typeof UUsernameActivityRoute
   WorkflowsSlugEditRoute: typeof WorkflowsSlugEditRoute
+  WorkflowsBySlugSlugRoute: typeof WorkflowsBySlugSlugRoute
   BlogAdminIndexRoute: typeof BlogAdminIndexRoute
   CollectionsIdIndexRoute: typeof CollectionsIdIndexRoute
   PromptKitsSlugIndexRoute: typeof PromptKitsSlugIndexRoute
@@ -1121,6 +1173,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PromptKitsSlugEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/prompt-kits/by-slug/$slug': {
+      id: '/prompt-kits/by-slug/$slug'
+      path: '/prompt-kits/by-slug/$slug'
+      fullPath: '/prompt-kits/by-slug/$slug'
+      preLoaderRoute: typeof PromptKitsBySlugSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/prompts/$slug/': {
       id: '/prompts/$slug/'
       path: '/prompts/$slug'
@@ -1135,6 +1194,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PromptsSlugEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/prompts/by-slug/$slug': {
+      id: '/prompts/by-slug/$slug'
+      path: '/prompts/by-slug/$slug'
+      fullPath: '/prompts/by-slug/$slug'
+      preLoaderRoute: typeof PromptsBySlugSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/skills/$slug/': {
       id: '/skills/$slug/'
       path: '/skills/$slug'
@@ -1147,6 +1213,13 @@ declare module '@tanstack/react-router' {
       path: '/skills/$slug/edit'
       fullPath: '/skills/$slug/edit'
       preLoaderRoute: typeof SkillsSlugEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/skills/by-slug/$slug': {
+      id: '/skills/by-slug/$slug'
+      path: '/skills/by-slug/$slug'
+      fullPath: '/skills/by-slug/$slug'
+      preLoaderRoute: typeof SkillsBySlugSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team/$id/activity': {
@@ -1189,6 +1262,13 @@ declare module '@tanstack/react-router' {
       path: '/workflows/$slug/edit'
       fullPath: '/workflows/$slug/edit'
       preLoaderRoute: typeof WorkflowsSlugEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workflows/by-slug/$slug': {
+      id: '/workflows/by-slug/$slug'
+      path: '/workflows/by-slug/$slug'
+      fullPath: '/workflows/by-slug/$slug'
+      preLoaderRoute: typeof WorkflowsBySlugSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/blog/admin/posts/': {
@@ -1259,12 +1339,16 @@ const rootRouteChildren: RootRouteChildren = {
   LibrarySlugEditRoute: LibrarySlugEditRoute,
   LibrarySlugVersionsRoute: LibrarySlugVersionsRoute,
   PromptKitsSlugEditRoute: PromptKitsSlugEditRoute,
+  PromptKitsBySlugSlugRoute: PromptKitsBySlugSlugRoute,
   PromptsSlugEditRoute: PromptsSlugEditRoute,
+  PromptsBySlugSlugRoute: PromptsBySlugSlugRoute,
   SkillsSlugEditRoute: SkillsSlugEditRoute,
+  SkillsBySlugSlugRoute: SkillsBySlugSlugRoute,
   TeamIdActivityRoute: TeamIdActivityRoute,
   TeamIdSettingsRoute: TeamIdSettingsRoute,
   UUsernameActivityRoute: UUsernameActivityRoute,
   WorkflowsSlugEditRoute: WorkflowsSlugEditRoute,
+  WorkflowsBySlugSlugRoute: WorkflowsBySlugSlugRoute,
   BlogAdminIndexRoute: BlogAdminIndexRoute,
   CollectionsIdIndexRoute: CollectionsIdIndexRoute,
   PromptKitsSlugIndexRoute: PromptKitsSlugIndexRoute,

@@ -28,7 +28,7 @@ import type { BlogPost } from "@/types/blog";
 import { fetchCollection } from "@/hooks/useCollections";
 import type { CollectionWithOwner } from "@/types/collection";
 import {
-  ARTIFACT_DETAIL_ROUTE,
+  artifactSlugRoute,
   ARTIFACT_PUBLIC_COLUMN,
   artifactDetailSelect,
   type ArtifactListTable,
@@ -110,43 +110,53 @@ async function currentSlug(
 // than keeping both.
 function movedTo(table: ArtifactListTable, slug: string) {
   return redirect({
-    to: ARTIFACT_DETAIL_ROUTE[table],
+    to: artifactSlugRoute(table, slug),
     params: { slug },
     statusCode: 301,
   });
 }
 
-async function loadBySlug(
+async function findArtifact(
   table: ArtifactListTable,
-  slug: string,
-): Promise<LoadedArtefact> {
-  if (!slug) throw notFound();
-
-  // A pre-slug UUID in the slug position is a legacy address, still indexed by
-  // Google from before slugs existed.
-  if (isUuid(slug)) {
-    const canonical = await currentSlug(table, slug);
-    if (canonical) throw movedTo(table, canonical);
-    throw notFound();
-  }
-
+  column: "id" | "slug",
+  value: string,
+): Promise<LoadedArtefact | null> {
   const { data, error } = await supabase
     .from(table as never)
     .select(artifactDetailSelect(table))
-    .eq("slug", slug)
-    .maybeSingle();
+    .eq(column, value)
+    .maybeSingle<LoadedArtefact>();
   if (error) throw queryFailed(table, error.message);
-  if (data) {
-    const row = { ...(data as Record<string, unknown>) };
-    return {
-      ...row,
-      author: (row.profiles as LoadedArtefact["author"]) ?? null,
-      creator_link: await fetchPublicCreatorLink(
-        ITEM_TYPE_OF_TABLE[table],
-        row.id as string,
-      ),
-    } as LoadedArtefact;
+  return data;
+}
+
+async function completeArtifact(table: ArtifactListTable, row: LoadedArtefact) {
+  return {
+    ...row,
+    author: (row.profiles as LoadedArtefact["author"]) ?? null,
+    creator_link: await fetchPublicCreatorLink(
+      ITEM_TYPE_OF_TABLE[table],
+      row.id,
+    ),
+  };
+}
+
+async function loadBySlug(
+  table: ArtifactListTable,
+  slug: string,
+  slugOnly = false,
+): Promise<LoadedArtefact> {
+  if (!slug) throw notFound();
+
+  // The ordinary UUID path keeps looking up legacy IDs. The explicit slug-only
+  // path uses the same visibility-scoped query with the slug column instead.
+  const legacyId = !slugOnly && isUuid(slug);
+  const row = await findArtifact(table, legacyId ? "id" : "slug", slug);
+  if (row) {
+    if (legacyId && row.slug) throw movedTo(table, row.slug);
+    return completeArtifact(table, row);
   }
+  if (legacyId || slugOnly) throw notFound();
 
   const renamed = RENAMED_SLUGS[table];
   if (renamed) {
@@ -166,10 +176,14 @@ async function loadBySlug(
   throw notFound();
 }
 
-export const loadPrompt = (slug: string) => loadBySlug("prompts", slug);
-export const loadSkill = (slug: string) => loadBySlug("skills", slug);
-export const loadWorkflow = (slug: string) => loadBySlug("workflows", slug);
-export const loadPromptKit = (slug: string) => loadBySlug("prompt_kits", slug);
+export const loadPrompt = (slug: string, slugOnly = false) =>
+  loadBySlug("prompts", slug, slugOnly);
+export const loadSkill = (slug: string, slugOnly = false) =>
+  loadBySlug("skills", slug, slugOnly);
+export const loadWorkflow = (slug: string, slugOnly = false) =>
+  loadBySlug("workflows", slug, slugOnly);
+export const loadPromptKit = (slug: string, slugOnly = false) =>
+  loadBySlug("prompt_kits", slug, slugOnly);
 
 /**
  * The plain lists behind /prompts, /skills, /workflows and /prompt-kits.
