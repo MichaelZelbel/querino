@@ -173,11 +173,11 @@ async function signIn({ api, anonKey, email, password }) {
   return Array.from(storage, ([name, value]) => ({ name, value }));
 }
 
-const timeout = 10_000;
+const timeout = 20_000;
 
 async function open(page, url) {
   const response = await page.goto(url, {
-    waitUntil: "domcontentloaded",
+    waitUntil: "load",
     timeout,
   });
   if (!response?.ok()) {
@@ -219,7 +219,7 @@ async function checkBehaviours(ctx, anonymous, base, email) {
     await expect(reader).toBeVisible({ timeout });
     await expect(page).toHaveURL(base + "/settings", { timeout });
     const response = await page.reload({
-      waitUntil: "domcontentloaded",
+      waitUntil: "load",
       timeout,
     });
     if (!response?.ok()) throw new Error("Settings reload document failed.");

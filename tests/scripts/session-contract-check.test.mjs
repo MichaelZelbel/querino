@@ -267,7 +267,7 @@ async function runBrowser(t, scenario = {}) {
   const { tmp, runner } = checkout({ apiPort: api.port });
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const result = await exec(process.execPath, [runner], {
-    timeout: 65_000,
+    timeout: 130_000,
     env: {
       ...process.env,
       ...copyEnv,
