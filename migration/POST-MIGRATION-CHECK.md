@@ -260,8 +260,10 @@ migration run reported **5 of 5**. Use the isolated-copy procedure below for a f
 - the OAuth redirect key is reachable on the auth page
 - a signed-in visitor sees the author byline
 
-From the repository root, with dependencies and Playwright Chromium installed
-(`npx playwright install chromium`), start the copy, load its exports and build:
+Use Node.js 22 or later for the verifier and its browser tests, as required by
+the installed Supabase SDK. From the repository root, with dependencies and
+Playwright Chromium installed (`npx playwright install chromium`), start the
+copy, load its exports and build:
 
 ```bash
 harness/test-copy.sh up >/dev/null &&
