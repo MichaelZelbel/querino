@@ -251,14 +251,45 @@ reference set. That is a design decision, so it was not made here.
 
 ## 5 — the five session behaviours
 
-`migration/session-contract-check.mjs` automates them so they can be re-run rather than
-remembered. **5 of 5 hold.**
+`migration/session-contract-check.mjs` automates the five behaviours below. The original
+migration run reported **5 of 5**. Use the isolated-copy procedure below for a fresh result.
 
 - the session survives a reload
 - the workspace selection outlives navigation
 - the unsaved-changes blocker stops an in-app navigation
 - the OAuth redirect key is reachable on the auth page
 - a signed-in visitor sees the author byline
+
+From the repository root, with dependencies and Playwright Chromium installed
+(`npx playwright install chromium`), start the copy, load its exports and build:
+
+```bash
+harness/test-copy.sh up >/dev/null &&
+  copy_exports="$(harness/test-copy.sh env)" &&
+  eval "$copy_exports" &&
+  npm run build
+```
+
+Continue after the build succeeds. Choose a free port for `PORT` and run the
+preview in a dedicated terminal or as a managed process:
+
+```bash
+npm run preview -- --port "$PORT"
+```
+
+Wait for HTTP 200 from `http://127.0.0.1:$PORT/`. Run the verifier with the same
+copy exports and port. If using a new shell, load the exports again as shown here:
+
+```bash
+copy_exports="$(harness/test-copy.sh env)" &&
+  eval "$copy_exports" &&
+  SHOT_BASE_URL="http://127.0.0.1:$PORT" node migration/session-contract-check.mjs
+```
+
+The verifier checks the served preview's Supabase configuration before signing in
+as the seeded Reader. It reports each behaviour and exits nonzero on failure.
+After success or failure, stop the preview you started and run
+`harness/test-copy.sh down`.
 
 Two came back red at first and both were the probe, not the app. `/prompts/new` has no
 unsaved-changes guard at all: only `EditProfile`, `LibraryPromptEdit` and `PromptKitEdit`
@@ -267,8 +298,10 @@ workspace, so an untouched session having no key is correct. Its "reset to perso
 the user logs out" effect is byte-identical to the pre-migration one, so a hard reload
 clearing the key is a pre-existing quirk, not something the migration did.
 
-Not automated, and honestly so: the OAuth round trip leaves the origin, and switching to
-a real team needs an account that has one.
+The OAuth result checks storage API availability on the auth route. The provider
+handoff and redirect-key write need a provider interaction. The workspace result
+covers personal selection persistence. Switching to a real team needs an account
+that has one.
 
 ## Found on the way: the repo's own lint gate is broken
 
