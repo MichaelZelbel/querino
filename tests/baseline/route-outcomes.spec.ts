@@ -1,8 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { openBaselineRoute } from "./routes";
 
-const profileActivity = "/u/baseline-no-public-profile/activity";
-const missingUser = "User not found";
+const pausableLookups = [
+  ["/u/baseline-no-public-profile/activity", "profiles", "User not found"],
+  [
+    "/blog/category/baseline-no-category",
+    "blog_categories",
+    "Category not found",
+  ],
+  ["/blog/tag/baseline-no-tag", "blog_tags", "Tag not found"],
+];
 
 function failedLookup() {
   return {
@@ -13,54 +20,51 @@ function failedLookup() {
   };
 }
 
-test("a paused profile retry waits for a successful lookup before reporting absence", async ({
-  page,
-}) => {
-  await page.route("**/rest/v1/profiles?*", async (route) => {
+for (const [path, table, heading] of pausableLookups) {
+  test(`a paused ${table} retry waits for a successful lookup before reporting absence`, async ({
+    page,
+  }) => {
+    const lookup = `**/rest/v1/${table}?*`;
+    await page.route(lookup, async (route) => {
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "onLine", {
+          configurable: true,
+          value: false,
+        });
+        window.dispatchEvent(new Event("offline"));
+      });
+      await route.fulfill(failedLookup());
+    });
+    const firstFailure = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/rest/v1/${table}` &&
+        response.status() === 500,
+    );
+    await page.goto(path);
+    await firstFailure;
+
+    // The first retry is due after one second. While offline it must remain pending.
+    const miss = page.getByRole("heading", { name: heading, exact: true });
+    await expect(miss).not.toBeVisible();
+    await expect(
+      miss.waitFor({ state: "visible", timeout: 1500 }),
+    ).rejects.toThrow("Timeout");
+
+    await page.unroute(lookup);
     await page.evaluate(() => {
       Object.defineProperty(navigator, "onLine", {
         configurable: true,
-        value: false,
+        value: true,
       });
-      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
     });
-    await route.fulfill(failedLookup());
+    await expect(miss).toBeVisible();
   });
-  const firstFailure = page.waitForResponse(
-    (response) =>
-      response.url().includes("/rest/v1/profiles?") &&
-      response.status() === 500,
-  );
-  await page.goto(profileActivity);
-  await firstFailure;
-
-  // The first retry is due after one second. While offline it must remain pending.
-  const miss = page.getByRole("heading", { name: missingUser, exact: true });
-  await expect(miss).not.toBeVisible();
-  await expect(
-    miss.waitFor({ state: "visible", timeout: 1500 }),
-  ).rejects.toThrow("Timeout");
-
-  await page.unroute("**/rest/v1/profiles?*");
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, "onLine", {
-      configurable: true,
-      value: true,
-    });
-    window.dispatchEvent(new Event("online"));
-  });
-  await expect(miss).toBeVisible();
-});
+}
 
 for (const [path, table, heading] of [
-  [profileActivity, "profiles", missingUser],
+  ...pausableLookups,
   ["/blog/baseline-no-published-post", "blog_posts", "Post not found"],
-  [
-    "/blog/category/baseline-no-category",
-    "blog_categories",
-    "Category not found",
-  ],
-  ["/blog/tag/baseline-no-tag", "blog_tags", "Tag not found"],
 ]) {
   test(`a terminal ${table} lookup failure renders the error boundary`, async ({
     page,

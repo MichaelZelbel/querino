@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useRouter } from "@tanstack/react-router";
 import { useLocation, useNavigate } from "@/lib/router-compat";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { draftUrl } from "@/lib/draftHandoff";
@@ -11,13 +12,15 @@ import { Loader2 } from "lucide-react";
  */
 export default function CreateFromMenerio() {
   const navigate = useNavigate();
+  const router = useRouter();
   const { pathname, search } = useLocation();
   const { user, loading } = useAuthContext();
 
   useEffect(() => {
     if (
       loading ||
-      pathname.toLowerCase().replace(/\/$/, "") !== "/create-from-menerio"
+      router.getMatchedRoutes(pathname).foundRoute?.id !==
+        "/create-from-menerio"
     )
       return;
 
@@ -53,7 +56,7 @@ export default function CreateFromMenerio() {
     );
 
     navigate(targetUrl, { replace: true });
-  }, [user, loading, navigate, pathname, search]);
+  }, [user, loading, navigate, pathname, search, router]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background">
