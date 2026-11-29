@@ -7,8 +7,12 @@ import { defineConfig, devices } from "@playwright/test";
 // It photographs every route against the PRODUCTION BUILD, not the dev server, so the
 // baseline and the post-migration comparison are taken of the same kind of artifact.
 //
+// Start the isolated data copy with harness/test-copy.sh up before building.
 //   npm run build
 //   npx playwright test --config=playwright.baseline.config.ts
+// Playwright starts the local Cloudflare preview from Nitro's generated worker config.
+// The local compatibility date is pinned to the workerd version shipped with Wrangler.
+// For a separate preview, use npm run preview -- --port <port> and set SHOT_BASE_URL.
 //
 // Output directory is switchable so the same spec produces baseline/, after-prep/ and
 // after-migration/ without editing anything:
@@ -29,7 +33,7 @@ export default defineConfig({
   reporter: [["list"]],
 
   use: {
-    baseURL: process.env.SHOT_BASE_URL ?? "http://localhost:4173",
+    baseURL: process.env.SHOT_BASE_URL ?? "http://127.0.0.1:4173",
     // defaultTheme is "system" (next-themes), so the OS preference decides light vs
     // dark. Pin it, or the baseline changes with whoever runs it.
     colorScheme: "light",
@@ -40,8 +44,8 @@ export default defineConfig({
   webServer: process.env.SHOT_BASE_URL
     ? undefined
     : {
-        command: "npx vite preview --port 4173 --strictPort",
-        url: "http://localhost:4173",
+        command: "npm run preview -- --port 4173",
+        url: "http://127.0.0.1:4173",
         reuseExistingServer: true,
         timeout: 120_000,
       },
