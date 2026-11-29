@@ -61,7 +61,17 @@ function isRestProbe(request) {
 }
 
 async function restrictRequests(ctx, origins, violations, abortProbe = false) {
-  await ctx.route("**/*", async (route) => {
+  let closing = false;
+
+  async function untilClosing(handle, request) {
+    try {
+      await handle(request);
+    } catch (error) {
+      if (!closing) throw error;
+    }
+  }
+
+  async function handleRoute(route) {
     const request = route.request();
     if (abortProbe && isRestProbe(request)) return route.abort();
 
@@ -88,13 +98,22 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
     } finally {
       await response.dispose();
     }
-  });
+  }
+
+  await ctx.route("**/*", (route) => untilClosing(handleRoute, route));
 
   // The isolated copy does not run Realtime.
-  await ctx.routeWebSocket("**/*", async (socket) => {
-    violations.add("Blocked a browser WebSocket connection.");
-    await socket.close();
-  });
+  await ctx.routeWebSocket("**/*", (socket) =>
+    untilClosing(async (socket) => {
+      violations.add("Blocked a browser WebSocket connection.");
+      await socket.close();
+    }, socket),
+  );
+
+  return async () => {
+    closing = true;
+    await ctx.close();
+  };
 }
 
 async function verifyPreview(browser, base, { api, anonKey }) {
@@ -102,9 +121,9 @@ async function verifyPreview(browser, base, { api, anonKey }) {
   const rebuild =
     "Rebuild and restart the preview with the current test-copy exports.";
   const unverified = `Preview configuration could not be verified. ${rebuild}`;
+  const violations = new Set();
+  const close = await restrictRequests(ctx, [base], violations, true);
   try {
-    const violations = new Set();
-    await restrictRequests(ctx, [base], violations, true);
     const page = await ctx.newPage();
     const [request, response] = await Promise.all([
       page.waitForRequest(isRestProbe, { timeout: 15_000 }),
@@ -127,7 +146,7 @@ async function verifyPreview(browser, base, { api, anonKey }) {
       );
     }
   } finally {
-    await ctx.close();
+    await close();
   }
 }
 
@@ -204,7 +223,7 @@ async function checkBehaviours(newContext, base, email, expect) {
   let count = 0;
   async function check(name, run, signedIn = true) {
     count += 1;
-    const context = await newContext(signedIn);
+    const { context, close } = await newContext(signedIn);
     try {
       await run(await context.newPage());
       passed += 1;
@@ -212,7 +231,7 @@ async function checkBehaviours(newContext, base, email, expect) {
     } catch (error) {
       console.log(`FAIL  ${name}  (${error.message.split("\n")[0]})`);
     } finally {
-      await context.close();
+      await close();
     }
   }
 
@@ -351,8 +370,12 @@ try {
           ? { cookies: [], origins: [{ origin: base, localStorage }] }
           : undefined,
       });
-      await restrictRequests(context, [base, copy.api], violations);
-      return context;
+      const close = await restrictRequests(
+        context,
+        [base, copy.api],
+        violations,
+      );
+      return { context, close };
     }
     const passed = await checkBehaviours(newContext, base, copy.email, expect);
     for (const violation of violations) console.error(violation);

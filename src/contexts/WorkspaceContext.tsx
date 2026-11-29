@@ -15,7 +15,7 @@ import { useUserTeams } from "@/hooks/useTeams";
 import type { TeamWithRole } from "@/types/team";
 
 interface WorkspaceContextType {
-  currentWorkspace: string; // string = team ID
+  currentWorkspace: string; // Personal workspace or team ID
   currentTeam: TeamWithRole | null;
   teams: TeamWithRole[];
   isLoading: boolean;

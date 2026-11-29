@@ -295,9 +295,9 @@ After success or failure, stop the preview you started and run
 `harness/test-copy.sh down`.
 
 The workspace check seeds the personal selection and follows links from Library to
-Discover and back, verifies that both destinations render, then reads the key. The provider clears this key on logout
-after observing a signed-in user. Switching to a real team needs an account that
-belongs to one.
+Discover and back, verifies that both destinations render, then reads the key.
+The provider clears this key on logout after observing a signed-in user.
+Switching to a real team needs an account that belongs to one.
 
 The unsaved-changes check edits the display name on the profile page and dismisses
 the browser's leave confirmation. The OAuth result checks that an anonymous auth
