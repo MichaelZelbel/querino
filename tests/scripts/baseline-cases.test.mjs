@@ -10,13 +10,17 @@ import {
 
 import { publishSeoInventory } from "../baseline/publish-seo-inventory.mjs";
 
-const author = JSON.parse(
+/** @type {{accounts: {key: string, display_name: string}[]}} */
+const { accounts } = JSON.parse(
   readFileSync(
     new URL("../../harness/test-copy/accounts.json", import.meta.url),
     "utf8",
   ),
-).accounts.find(({ key }) => key === "AUTHOR").display_name;
+);
+const author = accounts.find(({ key }) => key === "AUTHOR")?.display_name;
+assert(author);
 
+/** @param {string} file */
 function readMigration(file) {
   return JSON.parse(
     readFileSync(new URL(`../../migration/${file}`, import.meta.url), "utf8"),
@@ -28,7 +32,9 @@ test("the committed inventory conforms to the baseline contract", () => {
 });
 
 test("every required case and its outcome must be present", () => {
+  /** @type {import("../../migration/baseline-cases.mjs").Entry[]} */
   const inventory = readMigration("screenshot-urls.json");
+  /** @type {{routes: import("../../migration/baseline-cases.mjs").CatalogRoute[]}} */
   const { routes } = readMigration("routes.json");
   const requiredRoutes = new Set();
   for (const [index, entry] of inventory.entries()) {
@@ -37,10 +43,16 @@ test("every required case and its outcome must be present", () => {
     assert.throws(() => validateBaselineCases(inventory.toSpliced(index, 1)));
     const { expected, ...withoutOutcome } = entry;
     assert.throws(() =>
-      validateBaselineCases(inventory.with(index, withoutOutcome)),
+      validateBaselineCases(
+        inventory.map((row, i) => (i === index ? withoutOutcome : row)),
+      ),
     );
     assert.throws(() =>
-      validateBaselineCases(inventory.with(index, { ...entry, url: null })),
+      validateBaselineCases(
+        inventory.map((row, i) =>
+          i === index ? { ...entry, url: null } : row,
+        ),
+      ),
     );
   }
   for (const route of requiredRoutes) {
@@ -55,7 +67,9 @@ test("every required case and its outcome must be present", () => {
 });
 
 test("regeneration preserves the selected fixtures, deliberate misses and direct library guard", () => {
+  /** @type {import("../../migration/baseline-cases.mjs").Entry[]} */
   const inventory = readMigration("screenshot-urls.json");
+  /** @type {[url: string, heading: string][]} */
   const fixtures = [
     [
       "/prompts/summarise-a-meeting-transcript",
@@ -70,6 +84,7 @@ test("regeneration preserves the selected fixtures, deliberate misses and direct
     [`/u/${encodeURIComponent(author)}`, author],
     ["/collections/0b000000-0000-4000-a000-000000000501", "Starter collection"],
   ];
+  /** @type {[url: string, status: number, heading: string][]} */
   const misses = [
     ["/prompt-kits/baseline-no-public-kit", 404, "Prompt Kit Not Found"],
     ["/u/baseline-no-public-profile", 404, "Creator Not Found"],
@@ -84,6 +99,7 @@ test("regeneration preserves the selected fixtures, deliberate misses and direct
     ["/blog/tag/baseline-no-tag", 200, "Tag not found"],
     ["/this-route-does-not-exist", 404, "Page not found"],
   ];
+  /** @param {string} url */
   const outcome = (url) =>
     inventory.find((entry) => entry.url === url)?.expected;
   for (const [url, heading] of fixtures) {
@@ -100,6 +116,7 @@ test("regeneration preserves the selected fixtures, deliberate misses and direct
 });
 
 test("paired misses keep their historical screenshot keys", () => {
+  /** @type {import("../../migration/baseline-cases.mjs").Entry[]} */
   const inventory = readMigration("screenshot-urls.json");
   for (const name of ["collections_id", "prompt-kits_slug", "u_username"]) {
     assert.equal(
