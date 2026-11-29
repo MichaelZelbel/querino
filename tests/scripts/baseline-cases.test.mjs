@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   buildBaselineCases,
   validateBaselineCases,
 } from "../../migration/baseline-cases.mjs";
+
+import { publishSeoInventory } from "../baseline/publish-seo-inventory.mjs";
+
+const author = JSON.parse(
+  readFileSync(
+    new URL("../../harness/test-copy/accounts.json", import.meta.url),
+    "utf8",
+  ),
+).accounts.find(({ key }) => key === "AUTHOR").display_name;
 
 function readMigration(file) {
   return JSON.parse(
@@ -43,15 +54,49 @@ test("every required case and its outcome must be present", () => {
   }
 });
 
-test("an alternate seeded prompt cannot replace the selected fixture", () => {
+test("regeneration preserves the selected fixtures, deliberate misses and direct library guard", () => {
   const inventory = readMigration("screenshot-urls.json");
-  const index = inventory.findIndex(({ route }) => route === "/prompts/:slug");
-  const alternate = {
-    ...inventory[index],
-    url: "/prompts/explain-a-code-diff-to-a-reviewer",
-    expected: { kind: "fixture", heading: "Explain a code diff to a reviewer" },
-  };
-  assert.throws(() => validateBaselineCases(inventory.with(index, alternate)));
+  const fixtures = [
+    [
+      "/prompts/summarise-a-meeting-transcript",
+      "Summarise a meeting transcript",
+    ],
+    [
+      "/skills/review-a-pull-request-for-risky-changes",
+      "Review a pull request for risky changes",
+    ],
+    ["/workflows/weekly-research-digest", "Weekly research digest"],
+    ["/prompt-kits/launch-week-prompt-kit", "Launch week prompt kit"],
+    [`/u/${encodeURIComponent(author)}`, author],
+    ["/collections/0b000000-0000-4000-a000-000000000501", "Starter collection"],
+  ];
+  const misses = [
+    ["/prompt-kits/baseline-no-public-kit", 404, "Prompt Kit Not Found"],
+    ["/u/baseline-no-public-profile", 404, "Creator Not Found"],
+    [
+      "/collections/00000000-0000-0000-0000-000000000000",
+      404,
+      "Collection not found",
+    ],
+    ["/u/baseline-no-public-profile/activity", 200, "User not found"],
+    ["/blog/baseline-no-published-post", 200, "Post not found"],
+    ["/blog/category/baseline-no-category", 200, "Category not found"],
+    ["/blog/tag/baseline-no-tag", 200, "Tag not found"],
+    ["/this-route-does-not-exist", 404, "Page not found"],
+  ];
+  const outcome = (url) =>
+    inventory.find((entry) => entry.url === url)?.expected;
+  for (const [url, heading] of fixtures) {
+    assert.deepEqual(outcome(url), { kind: "fixture", heading }, url);
+  }
+  for (const [url, status, heading] of misses) {
+    assert.deepEqual(outcome(url), { kind: "page", status, heading }, url);
+  }
+  assert.deepEqual(outcome("/library"), {
+    kind: "redirect",
+    path: "/auth",
+    returnTo: "/library",
+  });
 });
 
 test("paired misses keep their historical screenshot keys", () => {
@@ -67,4 +112,45 @@ test("paired misses keep their historical screenshot keys", () => {
       "fixture",
     );
   }
+});
+
+test("SEO publication replaces both files only for a complete passing capture", (t) => {
+  const out = mkdtempSync(join(tmpdir(), "querino-seo-"));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const json = join(out, "seo-inventory.json");
+  const md = join(out, "seo-inventory.md");
+  writeFileSync(json, "previous JSON\n");
+  writeFileSync(md, "previous Markdown\n");
+  const captured = [
+    {
+      route: "/",
+      url: "/",
+      title: "Example page",
+      description: null,
+      canonical: null,
+      robots: null,
+      ogTitle: null,
+      ogType: null,
+      ogImage: null,
+      ogUrl: null,
+      twitterCard: null,
+      rss: null,
+      jsonLdTypes: [],
+    },
+  ];
+
+  publishSeoInventory(out, captured, 2, false);
+  assert.equal(readFileSync(json, "utf8"), "previous JSON\n");
+  assert.equal(readFileSync(md, "utf8"), "previous Markdown\n");
+
+  publishSeoInventory(out, captured, 1, true);
+  assert.equal(readFileSync(json, "utf8"), "previous JSON\n");
+  assert.equal(readFileSync(md, "utf8"), "previous Markdown\n");
+
+  publishSeoInventory(out, captured, 1, false);
+  assert.deepEqual(JSON.parse(readFileSync(json, "utf8")), captured);
+  assert.match(
+    readFileSync(md, "utf8"),
+    /Cases captured: 1.*\n[\s\S]*Example page/,
+  );
 });
