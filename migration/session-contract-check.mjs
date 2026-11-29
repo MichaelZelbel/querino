@@ -1,6 +1,4 @@
 // Runs the signed-in routing checks on the isolated copy. See POST-MIGRATION-CHECK.md.
-import { createClient } from "@supabase/supabase-js";
-import { chromium, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 const copySetup =
@@ -130,6 +128,7 @@ async function verifyPreview(browser, base, { api, anonKey }) {
 }
 
 async function signIn({ api, anonKey, email, password }) {
+  const { createClient } = await import("@supabase/supabase-js");
   const storage = new Map();
   const endpoint = `${api}/auth/v1/token?grant_type=password`;
   let status;
@@ -190,13 +189,13 @@ async function open(page, url) {
 async function followLink(page, base, path) {
   const timeOrigin = await page.evaluate(() => performance.timeOrigin);
   await page.locator(`a[href="${path}"]:visible`).first().click({ timeout });
-  await expect(page).toHaveURL(base + path, { timeout });
+  await page.waitForURL(base + path, { timeout });
   if ((await page.evaluate(() => performance.timeOrigin)) !== timeOrigin) {
     throw new Error(`Navigation to ${path} replaced the document.`);
   }
 }
 
-async function checkBehaviours(ctx, anonymous, base, email) {
+async function checkBehaviours(ctx, anonymous, base, email, expect) {
   let passed = 0;
   let count = 0;
   async function check(name, context, run) {
@@ -335,6 +334,7 @@ async function checkBehaviours(ctx, anonymous, base, email) {
 try {
   const copy = loadCopy();
   const base = previewOrigin();
+  const { chromium, expect } = await import("@playwright/test");
   const browser = await chromium.launch();
   try {
     await verifyPreview(browser, base, copy);
@@ -348,7 +348,13 @@ try {
     const violations = new Set();
     await restrictRequests(ctx, [base, copy.api], violations);
     await restrictRequests(anonymous, [base, copy.api], violations);
-    const passed = await checkBehaviours(ctx, anonymous, base, copy.email);
+    const passed = await checkBehaviours(
+      ctx,
+      anonymous,
+      base,
+      copy.email,
+      expect,
+    );
     for (const violation of violations) console.error(violation);
     process.exitCode = passed && !violations.size ? 0 : 1;
   } finally {
