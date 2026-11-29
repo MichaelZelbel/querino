@@ -1,5 +1,6 @@
 // Runs the signed-in routing checks on the isolated copy. See POST-MIGRATION-CHECK.md.
-import { chromium } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { chromium, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 const copySetup =
@@ -57,26 +58,51 @@ function isRestProbe(request) {
   );
 }
 
+async function restrictRequests(ctx, origins, violations, abortProbe = false) {
+  await ctx.route("**/*", async (route) => {
+    const request = route.request();
+    if (abortProbe && isRestProbe(request)) return route.abort();
+
+    if (!origins.includes(new URL(request.url()).origin)) {
+      // Decorative assets can be hosted elsewhere. Block them too, but fail on
+      // requests that can drive the app or its APIs outside the copy.
+      if (!["image", "font", "media"].includes(request.resourceType())) {
+        violations.add("Blocked an out-of-copy browser request.");
+      }
+      return route.abort();
+    }
+
+    // Playwright only routes the first request in a redirect chain.
+    const response = await route
+      .fetch({ maxRedirects: 0, timeout: 15_000 })
+      .catch(() => null);
+    if (!response) return route.abort();
+    try {
+      if (response.status() >= 300 && response.status() < 400) {
+        violations.add("Blocked a browser redirect.");
+        return await route.abort();
+      }
+      await route.fulfill({ response });
+    } finally {
+      await response.dispose();
+    }
+  });
+
+  // The isolated copy does not run Realtime.
+  await ctx.routeWebSocket("**/*", async (socket) => {
+    violations.add("Blocked a browser WebSocket connection.");
+    await socket.close();
+  });
+}
+
 async function verifyPreview(browser, base, { api, anonKey }) {
   const ctx = await browser.newContext({ serviceWorkers: "block" });
   const rebuild =
     "Rebuild and restart the preview with the current test-copy exports.";
   const unverified = `Preview configuration could not be verified. ${rebuild}`;
   try {
-    await ctx.route("**/*", async (route) => {
-      const request = route.request();
-      if (isRestProbe(request) || new URL(request.url()).origin !== base) {
-        return route.abort();
-      }
-      // Playwright only routes the first request in a redirect chain.
-      const response = await route
-        .fetch({ maxRedirects: 0, timeout: 15_000 })
-        .catch(() => null);
-      if (!response || (response.status() >= 300 && response.status() < 400)) {
-        return route.abort();
-      }
-      return route.fulfill({ response });
-    });
+    const violations = new Set();
+    await restrictRequests(ctx, [base], violations, true);
     const page = await ctx.newPage();
     const [request, response] = await Promise.all([
       page.waitForRequest(isRestProbe, { timeout: 15_000 }),
@@ -87,7 +113,7 @@ async function verifyPreview(browser, base, { api, anonKey }) {
     ]).catch(() => {
       throw new Error(unverified);
     });
-    if (!response?.ok() || new URL(response.url()).origin !== base) {
+    if (!response?.ok() || violations.size) {
       throw new Error(unverified);
     }
     if (
@@ -103,225 +129,231 @@ async function verifyPreview(browser, base, { api, anonKey }) {
   }
 }
 
-const results = [];
-const check = (name, ok, detail = "") => {
-  results.push({ name, ok, detail });
-  console.log(
-    `${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`,
-  );
-};
-
-async function signedInContext(
-  browser,
-  base,
-  { api, anonKey, email, password },
-) {
-  let res;
-  try {
-    res = await fetch(`${api}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-      headers: { apikey: anonKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-  } catch {
-    throw new Error("Test-copy sign-in request failed or was redirected.");
-  }
-  if (!res.ok) throw new Error(`Test-copy sign-in failed: HTTP ${res.status}.`);
-
-  const session = await res.json().catch(() => {
-    throw new Error("Test-copy sign-in returned invalid JSON.");
-  });
-  // Supabase uses the first hostname label as its default storage key namespace.
-  const storageKey = `sb-${new URL(api).hostname.split(".")[0]}-auth-token`;
-  return browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    storageState: {
-      cookies: [],
-      origins: [
-        {
-          origin: base,
-          localStorage: [
-            { name: storageKey, value: JSON.stringify(session) },
-            { name: "cookie-consent", value: "accepted" },
-          ],
+async function signIn({ api, anonKey, email, password }) {
+  const storage = new Map();
+  const endpoint = `${api}/auth/v1/token?grant_type=password`;
+  let status;
+  const client = createClient(api, anonKey, {
+    auth: {
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => {
+          storage.set(key, value);
         },
-      ],
+        removeItem: (key) => {
+          storage.delete(key);
+        },
+      },
+    },
+    global: {
+      fetch: async (url, init) => {
+        if (url !== endpoint || init?.method !== "POST") {
+          throw new Error("Unexpected test-copy sign-in request.");
+        }
+        const response = await fetch(endpoint, {
+          ...init,
+          redirect: "error",
+          signal: AbortSignal.timeout(15_000),
+        });
+        status = response.status;
+        return response;
+      },
     },
   });
+  const { error } = await client.auth.signInWithPassword({ email, password });
+  if (error || !storage.size) {
+    throw new Error(
+      status === undefined
+        ? "Test-copy sign-in request failed or was redirected."
+        : `Test-copy sign-in did not produce a session (HTTP ${status}).`,
+    );
+  }
+  return Array.from(storage, ([name, value]) => ({ name, value }));
 }
 
-async function checkBehaviours(ctx, base) {
-  // 1. The session survives a reload.
-  {
-    const page = await ctx.newPage();
-    await page.goto(`${base}/settings`, { waitUntil: "networkidle" });
-    await page.waitForTimeout(1500);
-    const beforeUrl = new URL(page.url()).pathname;
-    await page.reload({ waitUntil: "networkidle" });
-    await page.waitForTimeout(1500);
-    const afterUrl = new URL(page.url()).pathname;
-    check(
-      "the session survives a reload",
-      beforeUrl === "/settings" && afterUrl === "/settings",
-      `before=${beforeUrl} after=${afterUrl}`,
-    );
-    await page.close();
-  }
+const timeout = 10_000;
 
-  // 2. The workspace selection outlives navigation.
-  {
-    const page = await ctx.newPage();
-    await page.goto(`${base}/library`, { waitUntil: "networkidle" });
-    await page.waitForTimeout(1500);
-    // WorkspaceProvider only writes the key when someone actively switches workspace, so
-    // an untouched session legitimately has no key at all. Seeding it is what switchWorkspace
-    // does, and what matters is that navigating does not clear it.
-    //
-    // In-app navigation, not page.goto. A full reload briefly has user === null, and the
-    // "reset to personal when the user logs out" effect then clears the key. That effect
-    // is byte-identical to the pre-migration one, so the reload case is a pre-existing
-    // quirk and not something this migration did.
-    const KEY = "querino_current_workspace";
-    await page.evaluate((k) => localStorage.setItem(k, "personal"), KEY);
-    await page
-      .locator('a[href="/discover"]')
-      .first()
-      .click()
-      .catch(() => {});
-    await page.waitForTimeout(1200);
-    await page
-      .locator('a[href="/library"]')
-      .first()
-      .click()
-      .catch(() => {});
-    await page.waitForTimeout(1200);
-    const after = await page.evaluate((k) => localStorage.getItem(k), KEY);
-    check(
-      "the workspace selection outlives navigation",
-      after === "personal",
-      `${KEY}=${after}`,
+async function open(page, url) {
+  const response = await page.goto(url, {
+    waitUntil: "domcontentloaded",
+    timeout,
+  });
+  if (!response?.ok()) {
+    throw new Error(
+      `${new URL(url).pathname} document failed (HTTP ${response?.status() ?? "unknown"}).`,
     );
-    console.log(
-      "      note: switching to an actual team needs an account that has one; only the",
-    );
-    console.log(
-      "      persistence path is covered here, not the team-selection path.",
-    );
-    await page.close();
   }
+}
 
-  // 3. The unsaved-changes blocker stops an in-app navigation.
-  {
-    // /prompts/new does not use useUnsavedChanges. Only EditProfile, LibraryPromptEdit and
-    // PromptKitEdit do, so the blocker has to be exercised on one of those.
-    const page = await ctx.newPage();
-    await page.goto(`${base}/profile/edit`, { waitUntil: "networkidle" });
-    await page.waitForTimeout(2000);
-    // Addressed by placeholder: the first input on the page is the hidden avatar upload.
-    const title = page.getByPlaceholder(/Your Name/i).first();
-    const typed = await title.isVisible().catch(() => false);
-    if (!typed) {
-      check(
-        "the unsaved-changes blocker stops navigation",
-        false,
-        "no editable field on /profile/edit",
-      );
-    } else {
-      await title.fill("migration check, not saved");
-      await page.waitForTimeout(600);
-      // Navigating in-app must not silently leave the page.
-      await page
-        .locator('a[href="/discover"]')
-        .first()
-        .click({ timeout: 5000 })
-        .catch(() => {});
-      await page.waitForTimeout(1500);
-      const stillHere = new URL(page.url()).pathname;
-      // Staying put, or being asked, both satisfy the contract. Leaving silently does not.
-      const dialog = await page
-        .locator('[role="alertdialog"], [role="dialog"]')
-        .first()
-        .isVisible()
-        .catch(() => false);
-      check(
-        "the unsaved-changes blocker stops navigation",
-        stillHere === "/profile/edit" || dialog,
-        `url=${stillHere} dialog=${dialog}`,
-      );
+async function followLink(page, base, path) {
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+  await page.locator(`a[href="${path}"]:visible`).first().click({ timeout });
+  await expect(page).toHaveURL(base + path, { timeout });
+  if ((await page.evaluate(() => performance.timeOrigin)) !== timeOrigin) {
+    throw new Error(`Navigation to ${path} replaced the document.`);
+  }
+}
+
+async function checkBehaviours(ctx, anonymous, base, email) {
+  let passed = 0;
+  let count = 0;
+  async function check(name, context, run) {
+    count += 1;
+    const page = await context.newPage();
+    try {
+      await run(page);
+      passed += 1;
+      console.log(`PASS  ${name}`);
+    } catch (error) {
+      console.log(`FAIL  ${name}  (${error.message.split("\n")[0]})`);
+    } finally {
+      await page.close();
     }
-    await page.close();
   }
 
-  // 4. The auth route has access to the storage API used for OAuth redirects.
-  {
-    const page = await ctx.newPage();
-    await page.goto(`${base}/auth?redirect=/settings`, {
-      waitUntil: "networkidle",
+  await check("the session survives a reload", ctx, async (page) => {
+    await open(page, base + "/settings");
+    const reader = page.getByText(email, { exact: true });
+    await expect(reader).toBeVisible({ timeout });
+    await expect(page).toHaveURL(base + "/settings", { timeout });
+    const response = await page.reload({
+      waitUntil: "domcontentloaded",
+      timeout,
     });
-    await page.waitForTimeout(1200);
-    // storeRedirectPath writes querino_redirect_path before handing off to the provider.
-    const wrote = await page.evaluate(() => {
-      const before = localStorage.getItem("querino_redirect_path");
-      return { before, hasKeyApi: typeof localStorage.setItem === "function" };
-    });
-    check(
-      "the OAuth redirect key is reachable on the auth page",
-      wrote.hasKeyApi,
-      `querino_redirect_path=${wrote.before ?? "(unset until a provider button is pressed)"}`,
-    );
-    console.log(
-      "      note: the actual OAuth round trip leaves the origin and cannot be driven here.",
-    );
-    await page.close();
-  }
+    if (!response?.ok()) throw new Error("Settings reload document failed.");
+    await expect(reader).toBeVisible({ timeout });
+    await expect(page).toHaveURL(base + "/settings", { timeout });
+  });
 
-  // 5. A signed-in visitor sees the seeded prompt author's byline.
-  {
-    const page = await ctx.newPage();
-    await page.goto(`${base}/prompts/summarise-a-meeting-transcript`, {
-      waitUntil: "networkidle",
-    });
-    const heading = await page
-      .getByRole("heading", {
-        level: 1,
-        name: "Summarise a meeting transcript",
-        exact: true,
-      })
-      .isVisible();
-    const author = await page
-      .locator('a[href="/u/test-author"]')
-      .getByText("Author", { exact: true })
-      .isVisible();
-    check(
-      "a signed-in visitor sees the author byline",
-      heading && author,
-      `seeded heading=${heading} author byline=${author}`,
-    );
-    await page.close();
-  }
+  await check(
+    "the workspace selection outlives navigation",
+    ctx,
+    async (page) => {
+      await open(page, base + "/library");
+      await expect(
+        page.getByRole("button", { name: "Account menu" }),
+      ).toBeVisible({ timeout });
+      const key = "querino_current_workspace";
+      await page.evaluate((key) => localStorage.setItem(key, "personal"), key);
+      await followLink(page, base, "/discover");
+      await followLink(page, base, "/library");
+      if (
+        (await page.evaluate((key) => localStorage.getItem(key), key)) !==
+        "personal"
+      ) {
+        throw new Error(
+          "The personal workspace selection was cleared or changed.",
+        );
+      }
+    },
+  );
+
+  await check(
+    "the unsaved-changes blocker stops navigation",
+    ctx,
+    async (page) => {
+      await open(page, base + "/profile/edit");
+      const field = page.getByPlaceholder(/Your Name/i).first();
+      await field.fill("migration check, not saved", { timeout });
+      const confirmation = page
+        .waitForEvent("dialog", { timeout })
+        .then(async (dialog) => {
+          const matched =
+            dialog.type() === "confirm" &&
+            dialog.message() ===
+              "You have unsaved changes. Leave without saving?";
+          await dialog.dismiss();
+          return matched;
+        });
+      const [matched] = await Promise.all([
+        confirmation,
+        page.locator('a[href="/discover"]:visible').first().click({ timeout }),
+      ]);
+      if (!matched)
+        throw new Error("The unsaved-changes confirmation did not open.");
+      await expect(page).toHaveURL(base + "/profile/edit", { timeout });
+    },
+  );
+
+  await check(
+    "the OAuth redirect key is reachable on the auth page",
+    anonymous,
+    async (page) => {
+      const url = base + "/auth?redirect=/settings";
+      await open(page, url);
+      await expect(page.getByRole("tab", { name: "Sign In" })).toBeVisible({
+        timeout,
+      });
+      await expect(page).toHaveURL(url, { timeout });
+      await page.evaluate(() => {
+        const key = "querino_redirect_path";
+        localStorage.setItem(key, "/settings");
+        if (localStorage.getItem(key) !== "/settings") {
+          throw new Error("Auth page could not read the redirect key.");
+        }
+        localStorage.removeItem(key);
+      });
+    },
+  );
+
+  await check(
+    "a signed-in visitor sees the author byline",
+    ctx,
+    async (page) => {
+      await open(page, base + "/discover");
+      await expect(
+        page.getByRole("button", { name: "Account menu" }),
+      ).toBeVisible({ timeout });
+      await followLink(page, base, "/prompts/summarise-a-meeting-transcript");
+      await expect(
+        page.getByRole("heading", {
+          level: 1,
+          name: "Summarise a meeting transcript",
+          exact: true,
+        }),
+      ).toBeVisible({ timeout });
+      await expect(
+        page
+          .locator('a[href="/u/test-author"]')
+          .getByText("Author", { exact: true }),
+      ).toBeVisible({ timeout });
+      await page
+        .getByRole("button", { name: "Account menu" })
+        .click({ timeout });
+      await expect(page.getByText(email, { exact: true })).toBeVisible({
+        timeout,
+      });
+    },
+  );
+
+  console.log(`\n${passed}/${count} behaviours hold.`);
+  return passed === count;
 }
 
-async function main() {
+try {
   const copy = loadCopy();
   const base = previewOrigin();
   const browser = await chromium.launch();
   try {
     await verifyPreview(browser, base, copy);
-    const ctx = await signedInContext(browser, base, copy);
-    await checkBehaviours(ctx, base);
+    const localStorage = await signIn(copy);
+    const ctx = await browser.newContext({
+      serviceWorkers: "block",
+      viewport: { width: 1440, height: 900 },
+      storageState: { cookies: [], origins: [{ origin: base, localStorage }] },
+    });
+    const anonymous = await browser.newContext({ serviceWorkers: "block" });
+    const violations = new Set();
+    await restrictRequests(ctx, [base, copy.api], violations);
+    await restrictRequests(anonymous, [base, copy.api], violations);
+    const passed = await checkBehaviours(ctx, anonymous, base, copy.email);
+    for (const violation of violations) console.error(violation);
+    process.exitCode = passed && !violations.size ? 0 : 1;
   } finally {
     await browser.close();
   }
-
-  const passed = results.filter((r) => r.ok).length;
-  console.log(`\n${passed}/${results.length} behaviours hold.`);
-  process.exitCode = passed === results.length ? 0 : 1;
-}
-
-try {
-  await main();
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

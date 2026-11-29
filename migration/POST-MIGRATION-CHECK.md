@@ -287,21 +287,28 @@ copy_exports="$(harness/test-copy.sh env)" &&
 ```
 
 The verifier checks the served preview's Supabase configuration before signing in
-as the seeded Reader. It reports each behaviour and exits nonzero on failure.
+as the seeded Reader. Browser requests stay on the selected preview and test-copy
+API origins. The verifier blocks redirects and reports blocked application requests.
+Once setup succeeds, it reports each behaviour and exits nonzero on failure.
+A browser failure can end the run before the remaining checks.
 After success or failure, stop the preview you started and run
 `harness/test-copy.sh down`.
 
-Two came back red at first and both were the probe, not the app. `/prompts/new` has no
-unsaved-changes guard at all: only `EditProfile`, `LibraryPromptEdit` and `PromptKitEdit`
-use the hook. And `WorkspaceProvider` only writes its key when someone actively switches
-workspace, so an untouched session having no key is correct. Its "reset to personal when
-the user logs out" effect is byte-identical to the pre-migration one, so a hard reload
-clearing the key is a pre-existing quirk, not something the migration did.
+The workspace check seeds the personal selection and follows links from Library to
+Discover and back before reading the key. The provider clears this key on logout
+after observing a signed-in user. Switching to a real team needs an account that
+belongs to one.
 
-The OAuth result checks storage API availability on the auth route. The provider
-handoff and redirect-key write need a provider interaction. The workspace result
-covers personal selection persistence. Switching to a real team needs an account
-that has one.
+The unsaved-changes check edits the display name on the profile page and dismisses
+the browser's leave confirmation. The OAuth result checks that an anonymous auth
+page can read and write the storage key. The provider handoff and the app's actual
+redirect-key write require a provider interaction.
+
+Run the verifier's loopback regression tests with Chromium installed:
+
+```bash
+node --test tests/scripts/session-contract-check.test.mjs
+```
 
 ## Found on the way: the repo's own lint gate is broken
 
