@@ -8,17 +8,18 @@ import {
   useCallback,
   ReactNode,
 } from "react";
+import sessionStorageKeys from "@/lib/sessionStorageKeys.json";
 import { safeStorage } from "@/lib/safeStorage";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useUserTeams } from "@/hooks/useTeams";
 import type { TeamWithRole } from "@/types/team";
 
 interface WorkspaceContextType {
-  currentWorkspace: "personal" | string; // string = team ID
+  currentWorkspace: string; // string = team ID
   currentTeam: TeamWithRole | null;
   teams: TeamWithRole[];
   isLoading: boolean;
-  switchWorkspace: (workspaceId: "personal" | string) => void;
+  switchWorkspace: (workspaceId: string) => void;
   isTeamWorkspace: boolean;
   canManageTeam: boolean; // owner or admin
   canPublish: boolean; // owner or admin only
@@ -28,7 +29,7 @@ const WorkspaceContext = createContext<WorkspaceContextType | undefined>(
   undefined,
 );
 
-const WORKSPACE_STORAGE_KEY = "querino_current_workspace";
+const { PERSONAL_WORKSPACE, WORKSPACE_STORAGE_KEY } = sessionStorageKeys;
 const NO_TEAMS: TeamWithRole[] = [];
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
@@ -41,14 +42,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // WAS there and is now gone) can be told apart from the first render, when
   // auth has not resolved yet and `user` is null for everyone.
   const previousUserIdRef = useRef<string | null>(null);
-  const [currentWorkspace, setCurrentWorkspace] = useState<"personal" | string>(
-    "personal",
-  );
+  const [currentWorkspace, setCurrentWorkspace] = useState(PERSONAL_WORKSPACE);
 
   // Load saved workspace on mount
   useEffect(() => {
     const saved = safeStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (saved && saved !== "personal") {
+    if (saved && saved !== PERSONAL_WORKSPACE) {
       setCurrentWorkspace(saved);
     }
   }, []);
@@ -61,11 +60,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // saved the reset, so one network hiccup lost the choice for good.
   useEffect(() => {
     if (authLoading || !user || !teamsLoaded) return;
-    if (currentWorkspace !== "personal") {
+    if (currentWorkspace !== PERSONAL_WORKSPACE) {
       const teamExists = teams.some((t) => t.id === currentWorkspace);
       if (!teamExists) {
-        setCurrentWorkspace("personal");
-        safeStorage.setItem(WORKSPACE_STORAGE_KEY, "personal");
+        setCurrentWorkspace(PERSONAL_WORKSPACE);
+        safeStorage.setItem(WORKSPACE_STORAGE_KEY, PERSONAL_WORKSPACE);
       }
     }
   }, [teams, teamsLoaded, currentWorkspace, authLoading, user]);
@@ -75,22 +74,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const previousUserId = previousUserIdRef.current;
     previousUserIdRef.current = user?.id ?? null;
     if (previousUserId && !user) {
-      setCurrentWorkspace("personal");
+      setCurrentWorkspace(PERSONAL_WORKSPACE);
       safeStorage.removeItem(WORKSPACE_STORAGE_KEY);
     }
   }, [user]);
 
-  const switchWorkspace = useCallback((workspaceId: "personal" | string) => {
+  const switchWorkspace = useCallback((workspaceId: string) => {
     setCurrentWorkspace(workspaceId);
     safeStorage.setItem(WORKSPACE_STORAGE_KEY, workspaceId);
   }, []);
 
   const currentTeam =
-    currentWorkspace === "personal"
+    currentWorkspace === PERSONAL_WORKSPACE
       ? null
       : teams.find((t) => t.id === currentWorkspace) || null;
 
-  const isTeamWorkspace = currentWorkspace !== "personal";
+  const isTeamWorkspace = currentWorkspace !== PERSONAL_WORKSPACE;
   const canManageTeam =
     currentTeam?.role === "owner" || currentTeam?.role === "admin";
   const canPublish =

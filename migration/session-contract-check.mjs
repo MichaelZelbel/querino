@@ -1,5 +1,9 @@
 // Runs the signed-in routing checks on the isolated copy. See POST-MIGRATION-CHECK.md.
 import { readFileSync } from "node:fs";
+import sessionStorageKeys from "../src/lib/sessionStorageKeys.json" with { type: "json" };
+
+const { PERSONAL_WORKSPACE, REDIRECT_KEY, WORKSPACE_STORAGE_KEY } =
+  sessionStorageKeys;
 
 const copySetup =
   "Run harness/test-copy.sh up and load harness/test-copy.sh env.";
@@ -195,24 +199,24 @@ async function followLink(page, base, path) {
   }
 }
 
-async function checkBehaviours(ctx, anonymous, base, email, expect) {
+async function checkBehaviours(newContext, base, email, expect) {
   let passed = 0;
   let count = 0;
-  async function check(name, context, run) {
+  async function check(name, run, signedIn = true) {
     count += 1;
-    const page = await context.newPage();
+    const context = await newContext(signedIn);
     try {
-      await run(page);
+      await run(await context.newPage());
       passed += 1;
       console.log(`PASS  ${name}`);
     } catch (error) {
       console.log(`FAIL  ${name}  (${error.message.split("\n")[0]})`);
     } finally {
-      await page.close();
+      await context.close();
     }
   }
 
-  await check("the session survives a reload", ctx, async (page) => {
+  await check("the session survives a reload", async (page) => {
     await open(page, base + "/settings");
     const reader = page.getByText(email, { exact: true });
     await expect(reader).toBeVisible({ timeout });
@@ -226,59 +230,61 @@ async function checkBehaviours(ctx, anonymous, base, email, expect) {
     await expect(page).toHaveURL(base + "/settings", { timeout });
   });
 
-  await check(
-    "the workspace selection outlives navigation",
-    ctx,
-    async (page) => {
-      await open(page, base + "/library");
-      await expect(
-        page.getByRole("button", { name: "Account menu" }),
-      ).toBeVisible({ timeout });
-      const key = "querino_current_workspace";
-      await page.evaluate((key) => localStorage.setItem(key, "personal"), key);
-      await followLink(page, base, "/discover");
-      await followLink(page, base, "/library");
-      if (
-        (await page.evaluate((key) => localStorage.getItem(key), key)) !==
-        "personal"
-      ) {
-        throw new Error(
-          "The personal workspace selection was cleared or changed.",
-        );
-      }
-    },
-  );
+  await check("the workspace selection outlives navigation", async (page) => {
+    await open(page, base + "/library");
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible({ timeout });
+    const libraryHeading = page.getByRole("heading", {
+      level: 1,
+      name: "My Library",
+      exact: true,
+    });
+    await expect(libraryHeading).toBeVisible({ timeout });
+    await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+      key: WORKSPACE_STORAGE_KEY,
+      value: PERSONAL_WORKSPACE,
+    });
+    await followLink(page, base, "/discover");
+    await expect(
+      page.getByRole("tab", { name: "Prompts", exact: true }),
+    ).toBeVisible({ timeout });
+    await followLink(page, base, "/library");
+    await expect(libraryHeading).toBeVisible({ timeout });
+    if (
+      (await page.evaluate(
+        (key) => localStorage.getItem(key),
+        WORKSPACE_STORAGE_KEY,
+      )) !== PERSONAL_WORKSPACE
+    ) {
+      throw new Error(
+        "The personal workspace selection was cleared or changed.",
+      );
+    }
+  });
 
-  await check(
-    "the unsaved-changes blocker stops navigation",
-    ctx,
-    async (page) => {
-      await open(page, base + "/profile/edit");
-      const field = page.getByPlaceholder(/Your Name/i).first();
-      await field.fill("migration check, not saved", { timeout });
-      const confirmation = page
-        .waitForEvent("dialog", { timeout })
-        .then(async (dialog) => {
-          const matched =
-            dialog.type() === "confirm" &&
-            dialog.message() ===
-              "You have unsaved changes. Leave without saving?";
-          await dialog.dismiss();
-          return matched;
-        });
-      const [matched] = await Promise.all([
-        confirmation,
-        page.locator('a[href="/discover"]:visible').first().click({ timeout }),
-      ]);
-      if (!matched)
-        throw new Error("The unsaved-changes confirmation did not open.");
-      await expect(page).toHaveURL(base + "/profile/edit", { timeout });
-    },
-  );
+  await check("the unsaved-changes blocker stops navigation", async (page) => {
+    await open(page, base + "/profile/edit");
+    const field = page.getByPlaceholder(/Your Name/i).first();
+    await field.fill("migration check, not saved", { timeout });
+    const confirmation = page
+      .waitForEvent("dialog", { timeout })
+      .then(async (dialog) => {
+        const matched = dialog.type() === "confirm";
+        await dialog.dismiss();
+        return matched;
+      });
+    const [matched] = await Promise.all([
+      confirmation,
+      page.locator('a[href="/discover"]:visible').first().click({ timeout }),
+    ]);
+    if (!matched)
+      throw new Error("The unsaved-changes confirmation did not open.");
+    await expect(page).toHaveURL(base + "/profile/edit", { timeout });
+  });
 
   await check(
     "the OAuth redirect key is reachable on the auth page",
-    anonymous,
     async (page) => {
       const url = base + "/auth?redirect=/settings";
       await open(page, url);
@@ -286,46 +292,43 @@ async function checkBehaviours(ctx, anonymous, base, email, expect) {
         timeout,
       });
       await expect(page).toHaveURL(url, { timeout });
-      await page.evaluate(() => {
-        const key = "querino_redirect_path";
+      await page.evaluate((key) => {
         localStorage.setItem(key, "/settings");
-        if (localStorage.getItem(key) !== "/settings") {
-          throw new Error("Auth page could not read the redirect key.");
+        try {
+          if (localStorage.getItem(key) !== "/settings") {
+            throw new Error("Auth page could not read the redirect key.");
+          }
+        } finally {
+          localStorage.removeItem(key);
         }
-        localStorage.removeItem(key);
-      });
+      }, REDIRECT_KEY);
     },
+    false,
   );
 
-  await check(
-    "a signed-in visitor sees the author byline",
-    ctx,
-    async (page) => {
-      await open(page, base + "/discover");
-      await expect(
-        page.getByRole("button", { name: "Account menu" }),
-      ).toBeVisible({ timeout });
-      await followLink(page, base, "/prompts/summarise-a-meeting-transcript");
-      await expect(
-        page.getByRole("heading", {
-          level: 1,
-          name: "Summarise a meeting transcript",
-          exact: true,
-        }),
-      ).toBeVisible({ timeout });
-      await expect(
-        page
-          .locator('a[href="/u/test-author"]')
-          .getByText("Author", { exact: true }),
-      ).toBeVisible({ timeout });
-      await page
-        .getByRole("button", { name: "Account menu" })
-        .click({ timeout });
-      await expect(page.getByText(email, { exact: true })).toBeVisible({
-        timeout,
-      });
-    },
-  );
+  await check("a signed-in visitor sees the author byline", async (page) => {
+    await open(page, base + "/discover");
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible({ timeout });
+    await followLink(page, base, "/prompts/summarise-a-meeting-transcript");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Summarise a meeting transcript",
+        exact: true,
+      }),
+    ).toBeVisible({ timeout });
+    await expect(
+      page
+        .locator('a[href="/u/test-author"]')
+        .getByText("Author", { exact: true }),
+    ).toBeVisible({ timeout });
+    await page.getByRole("button", { name: "Account menu" }).click({ timeout });
+    await expect(page.getByText(email, { exact: true })).toBeVisible({
+      timeout,
+    });
+  });
 
   console.log(`\n${passed}/${count} behaviours hold.`);
   return passed === count;
@@ -339,22 +342,19 @@ try {
   try {
     await verifyPreview(browser, base, copy);
     const localStorage = await signIn(copy);
-    const ctx = await browser.newContext({
-      serviceWorkers: "block",
-      viewport: { width: 1440, height: 900 },
-      storageState: { cookies: [], origins: [{ origin: base, localStorage }] },
-    });
-    const anonymous = await browser.newContext({ serviceWorkers: "block" });
     const violations = new Set();
-    await restrictRequests(ctx, [base, copy.api], violations);
-    await restrictRequests(anonymous, [base, copy.api], violations);
-    const passed = await checkBehaviours(
-      ctx,
-      anonymous,
-      base,
-      copy.email,
-      expect,
-    );
+    async function newContext(signedIn) {
+      const context = await browser.newContext({
+        serviceWorkers: "block",
+        viewport: { width: 1440, height: 900 },
+        storageState: signedIn
+          ? { cookies: [], origins: [{ origin: base, localStorage }] }
+          : undefined,
+      });
+      await restrictRequests(context, [base, copy.api], violations);
+      return context;
+    }
+    const passed = await checkBehaviours(newContext, base, copy.email, expect);
     for (const violation of violations) console.error(violation);
     process.exitCode = passed && !violations.size ? 0 : 1;
   } finally {

@@ -289,25 +289,27 @@ copy_exports="$(harness/test-copy.sh env)" &&
 The verifier checks the served preview's Supabase configuration before signing in
 as the seeded Reader. Browser requests stay on the selected preview and test-copy
 API origins. The verifier blocks redirects and reports blocked application requests.
-Once setup succeeds, it reports each behaviour and exits nonzero on failure.
-A browser failure can end the run before the remaining checks.
+Once setup succeeds, each behaviour starts in its own browser context. The
+verifier reports each result and exits nonzero on failure.
 After success or failure, stop the preview you started and run
 `harness/test-copy.sh down`.
 
 The workspace check seeds the personal selection and follows links from Library to
-Discover and back before reading the key. The provider clears this key on logout
+Discover and back, verifies that both destinations render, then reads the key. The provider clears this key on logout
 after observing a signed-in user. Switching to a real team needs an account that
 belongs to one.
 
 The unsaved-changes check edits the display name on the profile page and dismisses
 the browser's leave confirmation. The OAuth result checks that an anonymous auth
-page can read and write the storage key. The provider handoff and the app's actual
-redirect-key write require a provider interaction.
+page can read and write the app's redirect key. The app writes that key locally
+before handing off to Google or GitHub. The verifier exercises storage access on
+Auth. Provider interaction is outside this procedure.
 
-Run the verifier's loopback regression tests with Chromium installed:
+The input refusal tests run in `npm run test:scripts` without Chromium. Run the
+browser regression tests separately with Chromium installed:
 
 ```bash
-node --test tests/scripts/session-contract-check.test.mjs
+node --test tests/scripts/session-contract-browser.test.mjs
 ```
 
 ## Found on the way: the repo's own lint gate is broken
