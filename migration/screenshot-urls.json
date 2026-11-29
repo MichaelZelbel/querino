@@ -5,7 +5,8 @@
     "guard": "public",
     "name": "root",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -39,7 +40,8 @@
     "guard": "public",
     "name": "auth",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -49,7 +51,8 @@
     "guard": "public",
     "name": "community-guidelines",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -59,7 +62,8 @@
     "guard": "public",
     "name": "cookies",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -93,7 +97,8 @@
     "guard": "public",
     "name": "discover",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -103,7 +108,8 @@
     "guard": "public",
     "name": "docs",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -113,7 +119,8 @@
     "guard": "public",
     "name": "impressum",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -123,7 +130,8 @@
     "guard": "public",
     "name": "privacy",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -145,7 +153,8 @@
     "guard": "public",
     "name": "terms",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -155,7 +164,8 @@
     "guard": "public",
     "name": "blog",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -177,7 +187,8 @@
     "guard": "public",
     "name": "collections",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 200
     },
     "data": "static"
   },
@@ -637,7 +648,8 @@
     "guard": "public",
     "name": "__tokens",
     "expected": {
-      "kind": "capture"
+      "kind": "capture",
+      "status": 404
     }
   }
 ]

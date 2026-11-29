@@ -4,21 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  authorDisplayName,
   buildBaselineCases,
   validateBaselineCases,
 } from "../../migration/baseline-cases.mjs";
 
 import { publishSeoInventory } from "../baseline/publish-seo-inventory.mjs";
-
-/** @type {{accounts: {key: string, display_name: string}[]}} */
-const { accounts } = JSON.parse(
-  readFileSync(
-    new URL("../../harness/test-copy/accounts.json", import.meta.url),
-    "utf8",
-  ),
-);
-const author = accounts.find(({ key }) => key === "AUTHOR")?.display_name;
-assert(author);
 
 /** @param {string} file */
 function readMigration(file) {
@@ -66,7 +57,7 @@ test("every required case and its outcome must be present", () => {
   }
 });
 
-test("regeneration preserves the selected fixtures, deliberate misses and direct library guard", () => {
+test("regeneration preserves the selected fixtures, deliberate misses and direct entry guards", () => {
   /** @type {import("../../migration/baseline-cases.mjs").Entry[]} */
   const inventory = readMigration("screenshot-urls.json");
   /** @type {[url: string, heading: string][]} */
@@ -81,7 +72,7 @@ test("regeneration preserves the selected fixtures, deliberate misses and direct
     ],
     ["/workflows/weekly-research-digest", "Weekly research digest"],
     ["/prompt-kits/launch-week-prompt-kit", "Launch week prompt kit"],
-    [`/u/${encodeURIComponent(author)}`, author],
+    [`/u/${encodeURIComponent(authorDisplayName)}`, authorDisplayName],
     ["/collections/0b000000-0000-4000-a000-000000000501", "Starter collection"],
   ];
   /** @type {[url: string, status: number, heading: string][]} */
@@ -113,6 +104,14 @@ test("regeneration preserves the selected fixtures, deliberate misses and direct
     path: "/auth",
     returnTo: "/library",
   });
+  const handoff =
+    "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill";
+  assert.deepEqual(outcome(handoff), {
+    kind: "redirect",
+    path: "/auth",
+    returnTo: handoff,
+  });
+  assert.deepEqual(outcome("/__tokens"), { kind: "capture", status: 404 });
 });
 
 test("paired misses keep their historical screenshot keys", () => {

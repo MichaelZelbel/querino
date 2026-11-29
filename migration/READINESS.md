@@ -12,12 +12,12 @@ there are two screenshot reference sets here rather than one.
 
 ## 1. Measurements
 
-Every number below came from a command, so anyone can get it again.
+These measurements describe the pre-migration checkout.
 
 | What | Command | Result |
 |---|---|---|
 | Frontend size | `find src -name "*.ts*" \| wc -l` | 309 files, ~50,400 lines |
-| Routes | `node migration/extract-routes.mjs` | **52** (22 public, 20 in-page auth, 8 in-page admin, 1 redirect, 1 catch-all) |
+| Routes | Frozen in `migration/routes.before.txt`. See §4 for the disposable-worktree comparison. | **52** (22 public, 20 in-page auth, 8 in-page admin, 1 redirect, 1 catch-all) |
 | Routes, naive | `grep -c "<Route" src/App.tsx` | 56, which is wrong: it counts `<Routes>`, `<RouteFallback>` and `<RouterProvider>` |
 | Parameterised routes | `migration/routes.json` | 20 |
 | Strict-mode errors | `npx tsc -p tsconfig.app.json --noEmit --strict` | **39** before, **0** now |
@@ -92,20 +92,27 @@ git -C "$route_tree" restore -- migration/routes.json migration/routes.txt
 git worktree remove "$route_tree"
 ```
 
-Start the [isolated test copy](../harness/test-copy/README.md) before building for
-either capture. The setup writes `.env.local` with the seeded copy's URL and key.
-Keep the copy up while the built Worker serves the checks, then run
-`harness/test-copy.sh down` after the checks finish, including on failure.
+Build against the [isolated test copy](../harness/test-copy/README.md) before
+running either capture. Apply the copy's exports in the build shell so inherited
+Vite settings cannot select a different data source.
 
 ```bash
-harness/test-copy.sh up >/dev/null &&
-npm run build
+(
+  copy_exports=$(harness/test-copy.sh up) &&
+  eval "$copy_exports" &&
+  npm run build
+)
 ```
+
+Continue only after the build succeeds. Each command below starts a fresh built
+Worker and requires loopback port 4173 to be free. Both commands clear any inherited
+`SHOT_BASE_URL`. Keep the copy up during capture and run `harness/test-copy.sh down`
+afterward, including after a failed build or capture.
 
 Capture the screenshots and compare them with the historical set.
 
 ```bash
-SHOT_DIR=after-migration npx playwright test --config=playwright.baseline.config.ts screenshots
+env -u SHOT_BASE_URL SHOT_DIR=after-migration npx playwright test --config=playwright.baseline.config.ts screenshots
 node migration/compare-shots.mjs baseline-v2 after-migration
 ```
 
@@ -115,11 +122,13 @@ The comparator exits 1 for the additions even if every shared image matches.
 Review the shared-image differences separately.
 
 Use the complete single-worker invocation to refresh both metadata inventory files
-after all cases pass. Filtered or split invocations run checks and leave the saved
-files in place.
+after all cases pass. Publication requires one worker to capture every SEO case
+with no failures. A filter or shard can publish if its worker still captures
+every case. A worker that captures a proper subset or records a failure leaves
+both files in place.
 
 ```bash
-npx playwright test --config=playwright.baseline.config.ts seo-inventory --workers=1
+env -u SHOT_BASE_URL npx playwright test --config=playwright.baseline.config.ts seo-inventory --workers=1
 git diff -- migration/seo-inventory.json migration/seo-inventory.md
 ```
 
@@ -128,9 +137,9 @@ The baselines assert anonymous guard outcomes. Use
 the full sign-in round trip.
 
 The `/__tokens` capture preserves the historical comparison key for the retired
-gallery. To retire that capture, remove its case from `baseline-cases.mjs` and
-regenerate the committed inventory with `node migration/build-screenshot-urls.mjs`
-in the same change.
+gallery and expects HTTP 404. To retire that capture, remove its case and its
+assertions, then regenerate the committed inventory with
+`node migration/build-screenshot-urls.mjs` in the same change.
 
 **The historical noise floor was 3 of 106.** Two runs of identical code differ in
 `admin@desktop`, `collections_id_edit@mobile` and `root@desktop`, because those pages

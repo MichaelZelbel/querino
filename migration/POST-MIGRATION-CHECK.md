@@ -175,15 +175,8 @@ visibility.
 4. **Find the `space-y` that changed** and put the legal and docs pages back.
 5. **Walk the five session behaviours by hand.**
 
-Re-run everything with:
-
-```bash
-NITRO_PRESET=node_server npm run build
-PORT=4173 node .output/server/index.mjs &
-SHOT_BASE_URL=http://localhost:4173 SHOT_DIR=after-migration \
-  npx playwright test --config=playwright.baseline.config.ts
-node migration/compare-shots.mjs baseline-v2 after-migration
-```
+For current screenshot and metadata reruns, use the
+[isolated Worker capture procedure](READINESS.md#4-the-baseline-and-the-exact-commands-to-compare-against-it).
 
 ---
 

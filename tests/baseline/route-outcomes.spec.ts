@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openBaselineRoute } from "./routes";
+import { entries, openBaselineRoute } from "./routes";
 
 const pausableLookups = [
   ["/u/baseline-no-public-profile/activity", "profiles", "User not found"],
@@ -85,21 +85,34 @@ for (const [path, table, heading] of [
   });
 }
 
-test("capture-only navigation requires an HTTP response below 500", async ({
-  page,
-}) => {
-  const capture = { kind: "capture" } as const;
+for (const status of [404, 503]) {
+  test(`ordinary capture rejects a visible HTTP ${status} page`, async ({
+    page,
+  }) => {
+    await page.route("**/", (route) =>
+      route.fulfill({
+        status,
+        contentType: "text/html",
+        body: "<h1>Could not open this page</h1>",
+      }),
+    );
+    await expect(
+      openBaselineRoute(page, "/", { kind: "capture", status: 200 }),
+    ).rejects.toThrow("navigation status");
+  });
+}
+
+test("ordinary capture requires a navigation response", async ({ page }) => {
+  await expect(
+    openBaselineRoute(page, "about:blank", { kind: "capture", status: 200 }),
+  ).rejects.toThrow("navigation status");
+});
+
+test("the historical tokens capture expects HTTP 404", async ({ page }) => {
+  const tokens = entries.find(({ url }) => url === "/__tokens");
+  if (!tokens) throw new Error("Missing historical tokens capture");
   await page.route("**/__tokens", (route) =>
     route.fulfill({ status: 404, body: "Not found" }),
   );
-  await openBaselineRoute(page, "/__tokens", capture);
-  await page.route("**/", (route) =>
-    route.fulfill({ status: 503, body: "Service unavailable" }),
-  );
-  await expect(openBaselineRoute(page, "/", capture)).rejects.toThrow(
-    "navigation status",
-  );
-  await expect(openBaselineRoute(page, "about:blank", capture)).rejects.toThrow(
-    "navigation response",
-  );
+  await openBaselineRoute(page, tokens.url, tokens.expected);
 });

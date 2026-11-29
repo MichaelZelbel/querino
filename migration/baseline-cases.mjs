@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 /**
- * @typedef { { kind: "capture" }
+ * @typedef { { kind: "capture", status: number }
  * | { kind: "fixture", heading: string }
  * | { kind: "page", status: number, heading: string }
  * | { kind: "redirect", path: string, returnTo: string | null }
@@ -11,15 +11,20 @@ import { readFileSync } from "node:fs";
  * @typedef {{path: string, guard: string, catchAll: boolean}} CatalogRoute
  */
 
-/** @type {{accounts: {key: string, display_name: string}[]}} */
+/** @type {{accounts: {key: string, display_name: unknown}[]}} */
 const { accounts } = JSON.parse(
   readFileSync(
     new URL("../harness/test-copy/accounts.json", import.meta.url),
     "utf8",
   ),
 );
-const author = accounts.find(({ key }) => key === "AUTHOR");
-assert(author?.display_name, "The test copy must have a named AUTHOR profile");
+const author = accounts.find(({ key }) => key === "AUTHOR")?.display_name;
+assert(
+  typeof author === "string" && author.trim().length > 0,
+  "The test copy must have a named AUTHOR profile",
+);
+
+export const authorDisplayName = author;
 
 const prompt = "summarise-a-meeting-transcript";
 const skill = "review-a-pull-request-for-risky-changes";
@@ -35,7 +40,7 @@ const fixtures = {
   "/skills/:slug": [skill, "Review a pull request for risky changes"],
   "/workflows/:slug": [workflow, "Weekly research digest"],
   "/prompt-kits/:slug": [kit, "Launch week prompt kit"],
-  "/u/:username": [author.display_name, author.display_name],
+  "/u/:username": [authorDisplayName, authorDisplayName],
   "/collections/:id": [collection, "Starter collection"],
 };
 
@@ -186,7 +191,7 @@ export function buildBaselineCases(routes) {
             path: "/auth",
             returnTo: url,
           })
-        : /** @type {const} */ ({ kind: "capture" }));
+        : /** @type {const} */ ({ kind: "capture", status: 200 }));
     assert(
       expected.kind !== "capture" || guard === "public",
       `Missing guard outcome for ${route}`,
@@ -216,7 +221,7 @@ export function buildBaselineCases(routes) {
       data: "scaffolding",
       guard: "public",
       name: "__tokens",
-      expected: { kind: "capture" },
+      expected: { kind: "capture", status: 404 },
     },
   );
 

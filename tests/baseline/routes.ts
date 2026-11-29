@@ -29,14 +29,9 @@ export async function openBaselineRoute(
   expected: Expected,
 ) {
   const response = await page.goto(url, { waitUntil: "networkidle" });
-  if (expected.kind === "capture") {
-    expect(response, `${url} navigation response`).not.toBeNull();
-    expect(response?.status(), `${url} navigation status`).toBeLessThan(500);
-    return;
-  }
-
-  const status = expected.kind === "page" ? expected.status : 200;
+  const status = "status" in expected ? expected.status : 200;
   expect(response?.status(), `${url} navigation status`).toBe(status);
+  if (expected.kind === "capture") return;
 
   await expect(page).toHaveURL((location) => {
     if (expected.kind !== "redirect") return location.pathname === url;
