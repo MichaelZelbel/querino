@@ -15,7 +15,10 @@ export default function CreateFromMenerio() {
   const { user, loading } = useAuthContext();
 
   useEffect(() => {
-    if (loading || pathname.replace(/\/$/, "") !== "/create-from-menerio")
+    if (
+      loading ||
+      pathname.toLowerCase().replace(/\/$/, "") !== "/create-from-menerio"
+    )
       return;
 
     const searchParams = new URLSearchParams(search);

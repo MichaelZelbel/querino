@@ -65,13 +65,13 @@
   },
   {
     "route": "/create-from-menerio",
-    "url": "/create-from-menerio",
+    "url": "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill",
     "guard": "in-page-auth-check",
     "name": "create-from-menerio",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
-      "returnTo": "/create-from-menerio"
+      "returnTo": "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill"
     },
     "data": "static"
   },

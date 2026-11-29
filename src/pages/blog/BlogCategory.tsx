@@ -19,7 +19,7 @@ export default function BlogCategory() {
 
   const {
     data: category,
-    isLoading: loadingCategory,
+    isPending: loadingCategory,
     error,
   } = usePublicCategory(slug || "");
   const { data, isLoading } = usePublicPosts({ page, categorySlug: slug });

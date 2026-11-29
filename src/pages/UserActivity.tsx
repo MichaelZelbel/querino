@@ -16,7 +16,7 @@ export default function UserActivity() {
   // Fetch user profile by display_name
   const {
     data: profile,
-    isLoading: profileLoading,
+    isPending: profileLoading,
     error,
   } = useQuery({
     queryKey: ["profile-by-username", username],

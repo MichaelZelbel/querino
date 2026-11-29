@@ -174,7 +174,10 @@ export function buildBaselineCases(routes) {
     if (fixture || miss) continue;
 
     const sample = guardSamples[route];
-    const url = sampleUrl(route, sample);
+    const url =
+      route === "/create-from-menerio"
+        ? "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill"
+        : sampleUrl(route, sample);
     const expected =
       otherGuards[route] ??
       (returnToRequestedRoute.has(route)
