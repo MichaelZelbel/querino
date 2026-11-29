@@ -221,11 +221,7 @@ export async function loadBlogPost(
   slug: string,
 ): Promise<LoadedBlogPost | null> {
   if (!slug) return null;
-  try {
-    return await fetchPublicPost(slug);
-  } catch {
-    return null;
-  }
+  return fetchPublicPost(slug);
 }
 
 export interface PublicProfile {
@@ -389,7 +385,8 @@ export async function loadBlogCategory(slug: string) {
     .select("id, name, slug, description")
     .eq("slug", slug)
     .maybeSingle();
-  return error ? null : data;
+  if (error) throw queryFailed("blog_categories", error.message);
+  return data;
 }
 
 export async function loadBlogTag(slug: string) {
@@ -399,5 +396,6 @@ export async function loadBlogTag(slug: string) {
     .select("id, name, slug")
     .eq("slug", slug)
     .maybeSingle();
-  return error ? null : data;
+  if (error) throw queryFailed("blog_tags", error.message);
+  return data;
 }

@@ -16,7 +16,7 @@ export default function BlogTag() {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parseBlogPage(searchParams.get("page"));
 
-  const { data: tag, isLoading: loadingTag } = usePublicTag(slug || "");
+  const { data: tag, isLoading: loadingTag, error } = usePublicTag(slug || "");
   const { data, isLoading } = usePublicPosts({ page, tagSlug: slug });
 
   const handlePageChange = (newPage: number) => {
@@ -37,6 +37,8 @@ export default function BlogTag() {
       </div>
     );
   }
+
+  if (!tag && error) throw error;
 
   if (!tag) {
     return (

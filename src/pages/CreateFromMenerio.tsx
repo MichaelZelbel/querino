@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useNavigate, useSearchParams } from "@/lib/router-compat";
+import { useLocation, useNavigate } from "@/lib/router-compat";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { draftUrl } from "@/lib/draftHandoff";
 import { Loader2 } from "lucide-react";
@@ -11,11 +11,14 @@ import { Loader2 } from "lucide-react";
  */
 export default function CreateFromMenerio() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const { pathname, search } = useLocation();
   const { user, loading } = useAuthContext();
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || pathname.replace(/\/$/, "") !== "/create-from-menerio")
+      return;
+
+    const searchParams = new URLSearchParams(search);
 
     // Build the full query string to preserve for /prompts/new
     const title = searchParams.get("title") || "";
@@ -26,7 +29,7 @@ export default function CreateFromMenerio() {
 
     if (!user) {
       // Redirect to auth, preserving the full create-from-menerio URL as return path
-      const returnUrl = `/create-from-menerio?${searchParams.toString()}`;
+      const returnUrl = `${pathname}${search}`;
       navigate(`/auth?redirect=${encodeURIComponent(returnUrl)}`, {
         replace: true,
       });
@@ -47,7 +50,7 @@ export default function CreateFromMenerio() {
     );
 
     navigate(targetUrl, { replace: true });
-  }, [user, loading, navigate, searchParams]);
+  }, [user, loading, navigate, pathname, search]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background">

@@ -17,9 +17,11 @@ export default function BlogCategory() {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parseBlogPage(searchParams.get("page"));
 
-  const { data: category, isLoading: loadingCategory } = usePublicCategory(
-    slug || "",
-  );
+  const {
+    data: category,
+    isLoading: loadingCategory,
+    error,
+  } = usePublicCategory(slug || "");
   const { data, isLoading } = usePublicPosts({ page, categorySlug: slug });
 
   const handlePageChange = (newPage: number) => {
@@ -41,6 +43,8 @@ export default function BlogCategory() {
       </div>
     );
   }
+
+  if (!category && error) throw error;
 
   if (!category) {
     return (
