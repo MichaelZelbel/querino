@@ -56,12 +56,23 @@ Deno.test("a stored path is checked on the way in and on the way out", () => {
     storeRedirectPath("//evil.example");
     assertEquals(getAndClearRedirectPath(), DEFAULT_REDIRECT);
 
-    // A value written straight into storage, e.g. by an older build.
+    const historicalKey = "querino_redirect_path";
     store.set(
-      "querino_redirect_path",
+      historicalKey,
+      JSON.stringify({ path: "/settings?tab=profile#name", at: Date.now() }),
+    );
+    assertEquals(getAndClearRedirectPath(), "/settings?tab=profile#name");
+    assertEquals(store.has(historicalKey), false);
+    assertEquals(getAndClearRedirectPath(), DEFAULT_REDIRECT);
+
+    // A malformed value written by an older build.
+    store.set(
+      historicalKey,
       JSON.stringify({ path: "/\\evil.example", at: Date.now() }),
     );
     assertEquals(getAndClearRedirectPath(), DEFAULT_REDIRECT);
+
+    assertEquals(store.has(historicalKey), false);
 
     storeRedirectPath("/collections/new");
     assertEquals(getAndClearRedirectPath(), "/collections/new");

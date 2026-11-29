@@ -224,14 +224,22 @@ async function checkBehaviours(newContext, base, email, expect) {
   async function check(name, run, signedIn = true) {
     count += 1;
     const { context, close } = await newContext(signedIn);
+    const failures = [];
     try {
       await run(await context.newPage());
+    } catch (error) {
+      failures.push(error.message.split("\n")[0]);
+    }
+    try {
+      await close();
+    } catch (error) {
+      failures.push(`Context teardown failed: ${error.message.split("\n")[0]}`);
+    }
+    if (failures.length) {
+      console.log(`FAIL  ${name}  (${failures.join("; ")})`);
+    } else {
       passed += 1;
       console.log(`PASS  ${name}`);
-    } catch (error) {
-      console.log(`FAIL  ${name}  (${error.message.split("\n")[0]})`);
-    } finally {
-      await close();
     }
   }
 
@@ -283,8 +291,26 @@ async function checkBehaviours(newContext, base, email, expect) {
   });
 
   await check("the unsaved-changes blocker stops navigation", async (page) => {
-    await open(page, base + "/profile/edit");
+    const editUrl = base + "/profile/edit";
     const field = page.getByPlaceholder(/Your Name/i).first();
+    await open(page, editUrl);
+    await expect(field).toBeVisible({ timeout });
+    let cleanDialog = false;
+    async function dismissCleanDialog(dialog) {
+      cleanDialog = true;
+      await dialog.dismiss();
+    }
+    page.on("dialog", dismissCleanDialog);
+    try {
+      await followLink(page, base, "/discover");
+    } catch (error) {
+      if (!cleanDialog) throw error;
+    } finally {
+      page.off("dialog", dismissCleanDialog);
+    }
+    if (cleanDialog) throw new Error("The clean profile form opened a dialog.");
+
+    await open(page, editUrl);
     await field.fill("migration check, not saved", { timeout });
     const confirmation = page
       .waitForEvent("dialog", { timeout })
@@ -299,7 +325,7 @@ async function checkBehaviours(newContext, base, email, expect) {
     ]);
     if (!matched)
       throw new Error("The unsaved-changes confirmation did not open.");
-    await expect(page).toHaveURL(base + "/profile/edit", { timeout });
+    await expect(page).toHaveURL(editUrl, { timeout });
   });
 
   await check(

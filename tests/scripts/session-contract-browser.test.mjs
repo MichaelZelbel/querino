@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { join } from "node:path";
+import sessionStorageKeys from "../../src/lib/sessionStorageKeys.json" with { type: "json" };
 import { promisify } from "node:util";
 import test from "node:test";
 import { checkout, copyEnv } from "./session-contract-fixture.mjs";
@@ -13,6 +15,10 @@ const tokenPair = {
   access_token: "synthetic-access-token",
   refresh_token: "synthetic-refresh-token",
 };
+const reader = { id: "reader-id", email };
+const sdk = readFileSync(
+  new URL(import.meta.resolve("@supabase/supabase-js/dist/umd/supabase.js")),
+);
 const promptPath = "/prompts/summarise-a-meeting-transcript";
 
 async function serve(t, handler) {
@@ -58,7 +64,7 @@ async function runBrowser(t, scenario = {}) {
           ...tokenPair,
           expires_in: 3600,
           token_type: "bearer",
-          user: { id: "reader-id", email },
+          user: reader,
         }),
       );
       return;
@@ -74,6 +80,11 @@ async function runBrowser(t, scenario = {}) {
 
   const preview = await serve(t, (request, response) => {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
+    if (path === "/supabase.js") {
+      response.setHeader("Content-Type", "text/javascript");
+      response.end(sdk);
+      return;
+    }
     if (path === "/settings") {
       settingsLoads += 1;
       if (
@@ -85,24 +96,43 @@ async function runBrowser(t, scenario = {}) {
     }
     if (path === "/library") libraryLoads += 1;
     response.setHeader("Content-Type", "text/html");
-    response.end(`<!doctype html><main></main><script>
+    response.end(`<!doctype html><main></main><script src="/supabase.js"></script><script type="module">
       const broken = ${Boolean(scenario.brokenRoutes)};
       const settingsFault = ${JSON.stringify(scenario.settingsFault ?? "")};
       const foreign = ${JSON.stringify(foreign.origin)};
       const api = ${JSON.stringify(api.origin)};
       const path = ${JSON.stringify(path)};
       const prompt = ${JSON.stringify(promptPath)};
-      const sessionKey = "sb-127-auth-token";
-      const session = JSON.parse(localStorage.getItem(sessionKey));
+      const sessionKeys = new Set();
+      const client = supabase.createClient(api, ${JSON.stringify(anonKey)}, {
+        auth: {
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          storage: {
+            getItem(key) {
+              const value = localStorage.getItem(key);
+              if (value !== null) sessionKeys.add(key);
+              return value;
+            },
+            setItem: (key, value) => localStorage.setItem(key, value),
+            removeItem: key => localStorage.removeItem(key),
+          },
+        },
+      });
+      const { data: { session } } = await client.auth.getSession();
+      const identity = ${JSON.stringify(reader)};
       const expectedTokens = ${JSON.stringify(tokenPair)};
       const reader =
         session?.access_token === expectedTokens.access_token &&
         session.refresh_token === expectedTokens.refresh_token &&
         session.expires_at > Date.now() / 1000 &&
-        session.user?.id === "reader-id"
+        session.user?.id === identity.id && session.user.email === identity.email
           ? session.user.email
           : null;
       const workspaceError = ${JSON.stringify(scenario.workspaceError ?? "")};
+      const workspaceKey = ${JSON.stringify(sessionStorageKeys.WORKSPACE_STORAGE_KEY)};
+      const loseWorkspace = ${Boolean(scenario.loseWorkspace)};
+      const confirmClean = ${Boolean(scenario.confirmClean)};
       const hardReturn = ${Boolean(scenario.hardReturn)};
       const main = document.querySelector("main");
 
@@ -139,8 +169,11 @@ async function runBrowser(t, scenario = {}) {
           event.preventDefault();
           if (broken && ["/library", "/profile/edit"].includes(location.pathname)) return;
           if (location.pathname === "/profile/edit" &&
-              document.querySelector("input").value &&
+              (confirmClean || document.querySelector("input").value) &&
               !confirm("Discard the draft?")) return;
+          if (loseWorkspace && from === "/discover" && destination === "/library") {
+            localStorage.removeItem(workspaceKey);
+          }
           history.pushState(null, "", link.href);
           render(destination, ["/library", "/discover"].includes(from));
         }
@@ -151,7 +184,9 @@ async function runBrowser(t, scenario = {}) {
 
       async function start() {
         if (path === "/settings" && reader) {
-          if (settingsFault === "clear") localStorage.removeItem(sessionKey);
+          if (settingsFault === "clear") {
+            for (const key of sessionKeys) localStorage.removeItem(key);
+          }
           if (settingsFault === "foreign") await fetch(foreign).catch(() => {});
           if (settingsFault === "redirect") await fetch(api + "/rest/v1/redirect").catch(() => {});
           if (settingsFault === "image") {
@@ -168,7 +203,11 @@ async function runBrowser(t, scenario = {}) {
             });
           }
         }
-        if (broken && path === "/auth") {
+        if (path === "/profile/edit" && !reader) {
+          location.replace("/auth?redirect=/profile/edit");
+          return;
+        }
+        if (path === "/auth" && (reader || broken)) {
           history.replaceState(null, "", "/settings");
           render("/settings");
           return;
@@ -181,7 +220,37 @@ async function runBrowser(t, scenario = {}) {
 
   const { tmp, runner } = checkout({ apiPort: api.port, browser: true });
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
-  const result = await exec(process.execPath, [runner], {
+  const args = [runner];
+  if (scenario.closeFault) {
+    const preload = join(tmp, "close-fault.mjs");
+    writeFileSync(
+      preload,
+      `
+      import { chromium } from "@playwright/test";
+      const launch = chromium.launch.bind(chromium);
+      chromium.launch = async (...args) => {
+        const browser = await launch(...args);
+        const newContext = browser.newContext.bind(browser);
+        let injected = false;
+        browser.newContext = async options => {
+          const context = await newContext(options);
+          if (options.storageState && !injected) {
+            injected = true;
+            const dispose = context.request.dispose.bind(context.request);
+            context.request.dispose = async (...args) => {
+              await dispose(...args);
+              throw new Error("Synthetic request disposal failure");
+            };
+          }
+          return context;
+        };
+        return browser;
+      };
+    `,
+    );
+    args.unshift("--import", preload);
+  }
+  const result = await exec(process.execPath, args, {
     timeout: 130_000,
     env: {
       ...process.env,
@@ -301,4 +370,43 @@ test("rejects a failed Settings reload with valid Reader markup", async (t) => {
   );
   assert.match(run.stdout, /4\/5 behaviours hold/);
   assert.equal(run.settingsLoads, 2);
+});
+
+test("requires clean Edit Profile navigation to work without confirmation", async (t) => {
+  const run = await runBrowser(t, { confirmClean: true });
+  assert.equal(run.code, 1);
+  assert.match(
+    run.stdout,
+    /FAIL  the unsaved-changes blocker stops navigation.*clean/,
+  );
+  assert.match(run.stdout, /4\/5 behaviours hold/);
+});
+
+for (const reload500 of [false, true]) {
+  test(`reports later cases after Settings disposal fails (reload failure: ${reload500})`, async (t) => {
+    const run = await runBrowser(t, { closeFault: true, reload500 });
+    assert.equal(run.code, 1);
+    assert.match(
+      run.stdout,
+      /FAIL  the session survives a reload.*Synthetic request disposal failure/,
+    );
+    assert.doesNotMatch(run.stdout, /PASS  the session survives a reload/);
+    if (reload500)
+      assert.match(
+        run.stdout,
+        /FAIL  the session survives a reload.*Settings reload document failed/,
+      );
+    assert.equal(run.stdout.match(/^PASS  /gm)?.length, 4);
+    assert.match(run.stdout, /4\/5 behaviours hold/);
+  });
+}
+
+test("rejects workspace storage loss even when both destinations render", async (t) => {
+  const run = await runBrowser(t, { loseWorkspace: true });
+  assert.equal(run.code, 1);
+  assert.match(
+    run.stdout,
+    /FAIL  the workspace selection outlives navigation.*selection was cleared or changed/,
+  );
+  assert.match(run.stdout, /4\/5 behaviours hold/);
 });
