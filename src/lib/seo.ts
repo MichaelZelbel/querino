@@ -20,7 +20,8 @@ const DEFAULT_OG_IMAGE = "https://querino.ai/og-image.png";
 // asks the window, because a canonical URL that depends on which host served the page is
 // how a preview deployment ends up publishing canonicals pointing at itself.
 export const SITE_ORIGIN =
-  import.meta.env.VITE_SITE_ORIGIN?.replace(/\/+$/, "") || "https://querino.ai";
+  import.meta.env?.VITE_SITE_ORIGIN?.replace(/\/+$/, "") ||
+  "https://querino.ai";
 
 export interface PageHead {
   /** Page title without the site name; the suffix is added the way SEOHead added it. */
@@ -66,10 +67,12 @@ function creativeWorkBlock(
   return [jsonLd].flat().find((block) => block["@type"] === "CreativeWork");
 }
 
+export function formatPageTitle(title: string): string {
+  return title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
+}
+
 export function pageHead(page: PageHead) {
-  const fullTitle = page.title.includes(SITE_NAME)
-    ? page.title
-    : `${page.title} | ${SITE_NAME}`;
+  const fullTitle = formatPageTitle(page.title);
   const description = trimDescription(page.description || DEFAULT_DESCRIPTION);
   // A detail page (one prompt, skill, workflow or kit) is an article, not the
   // website itself; its structured data already says so.

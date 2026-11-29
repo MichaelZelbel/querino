@@ -2,33 +2,34 @@ import { expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-type Expected =
-  | { kind: "fixture"; heading: string }
-  | { kind: "page"; status: number; heading: string }
-  | { kind: "redirect"; path: string; returnTo?: string }
-  | { kind: "message"; text: string };
+import {
+  validateBaselineCases,
+  type Expected,
+} from "../../migration/baseline-cases.mjs";
 
-type Entry = {
-  route: string;
-  url: string | null;
-  name: string;
-  expected?: Expected;
-};
-
-export const entries: Entry[] = JSON.parse(
-  readFileSync(
-    resolve(process.cwd(), "migration/screenshot-urls.json"),
-    "utf8",
+export const entries = validateBaselineCases(
+  JSON.parse(
+    readFileSync(
+      resolve(process.cwd(), "migration/screenshot-urls.json"),
+      "utf8",
+    ),
   ),
 );
+
+function hasReturnDestination(location: URL, expected: string | null) {
+  const destinations = location.searchParams.getAll("redirect");
+  return expected === null
+    ? destinations.length === 0
+    : destinations.length === 1 && destinations[0] === expected;
+}
 
 export async function openBaselineRoute(
   page: Page,
   url: string,
-  expected: Expected | undefined,
+  expected: Expected,
 ) {
   const response = await page.goto(url, { waitUntil: "networkidle" });
-  if (!expected) return;
+  if (expected.kind === "capture") return;
 
   const status = expected.kind === "page" ? expected.status : 200;
   expect(response?.status(), `${url} navigation status`).toBe(status);
@@ -37,8 +38,7 @@ export async function openBaselineRoute(
     if (expected.kind !== "redirect") return location.pathname === url;
     return (
       location.pathname === expected.path &&
-      (expected.returnTo === undefined ||
-        location.searchParams.get("redirect") === expected.returnTo)
+      hasReturnDestination(location, expected.returnTo)
     );
   });
 
@@ -68,6 +68,18 @@ export async function openBaselineRoute(
       await expect(
         page.getByText(expected.text, { exact: true }),
       ).toBeVisible();
+      if (expected.signIn) {
+        const signIn = page
+          .getByRole("main")
+          .getByRole("link", { name: "Sign in", exact: true });
+        await expect(signIn).toBeVisible();
+        const href = await signIn.getAttribute("href");
+        expect(href, `${url} sign-in link`).toBeTruthy();
+        const location = new URL(href ?? "", page.url());
+        expect(location.origin).toBe(new URL(page.url()).origin);
+        expect(location.pathname).toBe("/auth");
+        expect(hasReturnDestination(location, expected.signIn)).toBe(true);
+      }
       break;
   }
 }

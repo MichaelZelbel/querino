@@ -91,7 +91,7 @@ npm run build
 SHOT_DIR=after-migration npx playwright test --config=playwright.baseline.config.ts screenshots
 node migration/compare-shots.mjs baseline-v2 after-migration
 
-# 3. head: re-capture and diff. Expect nothing missing.
+# 3. head: re-capture and diff. Both inventory files are written after a full passing SEO run.
 npx playwright test --config=playwright.baseline.config.ts seo-inventory
 git diff migration/seo-inventory.json
 
@@ -99,7 +99,7 @@ git diff migration/seo-inventory.json
 ```
 
 Then delete `src/pages/TokenGallery.tsx`, its route in `src/App.tsx`, and the
-`/__tokens` entry in `build-screenshot-urls.mjs`.
+`/__tokens` entry in `baseline-cases.mjs`.
 
 **The noise floor is 3 of 106.** Two runs of identical code differ in
 `admin@desktop`, `collections_id_edit@mobile` and `root@desktop`, because those pages

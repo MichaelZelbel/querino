@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { formatPageTitle } from "../../src/lib/seo";
 import { entries, openBaselineRoute } from "./routes";
 
 // Records what each route actually puts in <head>, read out of the running app rather
@@ -26,12 +27,15 @@ type Captured = {
 
 const captured: Captured[] = [];
 
-test.describe.configure({ mode: "serial" });
+let failed = false;
+
+test.afterEach(() => {
+  if (test.info().status !== "passed") failed = true;
+});
 
 for (const entry of entries) {
-  const testFn = entry.url ? test : test.skip;
-  testFn(`seo ${entry.name}`, async ({ page }) => {
-    await openBaselineRoute(page, entry.url!, entry.expected);
+  test(`seo ${entry.name}`, async ({ page }) => {
+    await openBaselineRoute(page, entry.url, entry.expected);
     // Allow client-side head updates to settle before taking the inventory.
     await page.waitForTimeout(400);
 
@@ -68,9 +72,9 @@ for (const entry of entries) {
       };
     });
 
-    if (entry.expected?.kind === "fixture") {
+    if (entry.expected.kind === "fixture") {
       expect(head.title, `${entry.url} document title`).toBe(
-        `${entry.expected.heading} | Querino`,
+        formatPageTitle(entry.expected.heading),
       );
       expect(
         head.canonical && new URL(head.canonical).pathname,
@@ -78,11 +82,15 @@ for (const entry of entries) {
       ).toBe(entry.url);
     }
 
-    captured.push({ route: entry.route, url: entry.url!, ...head });
+    captured.push({ route: entry.route, url: entry.url, ...head });
   });
 }
 
 test.afterAll(() => {
+  // Playwright discards a worker after a failure. Neither its partial capture
+  // nor the replacement worker's remaining cases can publish the full inventory.
+  if (failed || captured.length !== entries.length) return;
+
   captured.sort((a, b) => a.route.localeCompare(b.route));
   const out = resolve(process.cwd(), "migration");
   writeFileSync(

@@ -22,11 +22,7 @@ for (const vp of VIEWPORTS) {
     test.use({ viewport: { width: vp.width, height: vp.height } });
 
     for (const entry of entries) {
-      // A route with no sample value is a recorded blind spot; it shows up as a skip
-      // in the run rather than quietly vanishing from the list.
-      const testFn = entry.url ? test : test.skip;
-
-      testFn(`${entry.name} (${entry.route})`, async ({ page }) => {
+      test(`${entry.name} (${entry.route})`, async ({ page }) => {
         // Dismiss the cookie banner before first paint. It is position:fixed and would
         // otherwise sit over the bottom of all 53 screenshots.
         await page.addInitScript(() => {
@@ -37,7 +33,7 @@ for (const vp of VIEWPORTS) {
           }
         });
 
-        await openBaselineRoute(page, entry.url!, entry.expected);
+        await openBaselineRoute(page, entry.url, entry.expected);
         await page
           .waitForFunction(() => document.fonts.status === "loaded", null, {
             timeout: 15_000,
