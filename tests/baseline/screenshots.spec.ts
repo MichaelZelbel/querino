@@ -1,26 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { readFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-// One full-page screenshot per route per viewport, written to migration/<SHOT_DIR>/.
-// These are not assertions. They are evidence: the migration's regressions are found by
-// diffing this directory against the one taken after it, not by a test going red here.
+import { entries, openBaselineRoute } from "./routes";
 
-type Entry = {
-  route: string;
-  url: string | null;
-  data: string;
-  guard: string;
-  name: string;
-};
-
-const entries: Entry[] = JSON.parse(
-  readFileSync(
-    resolve(process.cwd(), "migration/screenshot-urls.json"),
-    "utf8",
-  ),
-);
-
+// Capture each route and viewport after verifying its expected outcome.
 const outDir = resolve(
   process.cwd(),
   "migration",
@@ -53,7 +37,7 @@ for (const vp of VIEWPORTS) {
           }
         });
 
-        await page.goto(entry.url!, { waitUntil: "networkidle" });
+        await openBaselineRoute(page, entry.url!, entry.expected);
         await page
           .waitForFunction(() => document.fonts.status === "loaded", null, {
             timeout: 15_000,
@@ -78,8 +62,6 @@ for (const vp of VIEWPORTS) {
           fullPage: true,
         });
 
-        // The one real assertion: the app rendered something, rather than a blank
-        // white page from a chunk that failed to load.
         const bodyText = (await page.locator("body").innerText()).trim();
         expect(
           bodyText.length,

@@ -1,64 +1,68 @@
-// Turns migration/routes.json into a concrete list of URLs to photograph.
-//
-// Parameterised routes need real values or the screenshot is of an error page. Real slugs
-// come from the live sitemap. Where the public sitemap has nothing (prompt kits,
-// collections, profiles, blog posts are all empty or RLS-blocked for a logged-out
-// visitor) a synthetic value is used on purpose: it baselines the not-found branch,
-// which is itself behaviour the migration must preserve.
+// Turns migration/routes.json into concrete URLs for the isolated test copy.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SITEMAP = "https://querino.ai/sitemap.xml";
+const missingId = "00000000-0000-0000-0000-000000000000";
 
-const sitemapPaths = await fetch(SITEMAP)
-  .then((r) => r.text())
-  .then((xml) =>
-    [...xml.matchAll(/<loc>https:\/\/querino\.ai([^<]*)<\/loc>/g)].map(
-      (m) => m[1] || "/",
-    ),
-  )
-  .catch(() => []);
-
-const firstUnder = (prefix) =>
-  sitemapPaths
-    .find((p) => p.startsWith(prefix + "/"))
-    ?.slice(prefix.length + 1) ?? null;
-
-const realPromptSlug = firstUnder("/prompts");
-const realSkillSlug = firstUnder("/skills");
-const realWorkflowSlug = firstUnder("/workflows");
-
-// value + whether it is real data or a deliberate miss, so the report can be honest
-// about which screenshots show content and which show an empty state.
-const SAMPLES = {
-  "/prompts/:slug": [realPromptSlug, "sitemap"],
-  "/prompts/:slug/edit": [realPromptSlug, "sitemap"],
-  "/library/:slug/edit": [realPromptSlug, "sitemap"],
-  "/library/:slug/versions": [realPromptSlug, "sitemap"],
-  "/skills/:slug": [realSkillSlug, "sitemap"],
-  "/skills/:slug/edit": [realSkillSlug, "sitemap"],
-  "/workflows/:slug": [realWorkflowSlug, "sitemap"],
-  "/workflows/:slug/edit": [realWorkflowSlug, "sitemap"],
-  "/prompt-kits/:slug": ["baseline-no-public-kit", "synthetic"],
-  "/prompt-kits/:slug/edit": ["baseline-no-public-kit", "synthetic"],
-  "/collections/:id": ["00000000-0000-0000-0000-000000000000", "synthetic"],
-  "/collections/:id/edit": [
-    "00000000-0000-0000-0000-000000000000",
-    "synthetic",
+// Keep these identities in sync with harness/test-copy/seed.sql and accounts.json.
+const FIXTURES = {
+  "/prompts/:slug": [
+    "summarise-a-meeting-transcript",
+    "Summarise a meeting transcript",
   ],
-  "/team/:id/settings": ["00000000-0000-0000-0000-000000000000", "synthetic"],
-  "/team/:id/activity": ["00000000-0000-0000-0000-000000000000", "synthetic"],
-  "/u/:username": ["baseline-no-public-profile", "synthetic"],
-  "/u/:username/activity": ["baseline-no-public-profile", "synthetic"],
-  "/blog/:slug": ["baseline-no-published-post", "synthetic"],
-  "/blog/category/:slug": ["baseline-no-category", "synthetic"],
-  "/blog/tag/:slug": ["baseline-no-tag", "synthetic"],
-  "/blog/admin/posts/:id/edit": [
-    "00000000-0000-0000-0000-000000000000",
-    "synthetic",
+  "/skills/:slug": [
+    "review-a-pull-request-for-risky-changes",
+    "Review a pull request for risky changes",
   ],
+  "/workflows/:slug": ["weekly-research-digest", "Weekly research digest"],
+  "/prompt-kits/:slug": ["launch-week-prompt-kit", "Launch week prompt kit"],
+  "/u/:username": ["test-author", "test-author"],
+  "/collections/:id": [
+    "0b000000-0000-4000-a000-000000000501",
+    "Starter collection",
+  ],
+};
+
+const MISSING = {
+  "/prompt-kits/:slug": ["baseline-no-public-kit", 404, "Prompt Kit Not Found"],
+  "/u/:username": ["baseline-no-public-profile", 404, "Creator Not Found"],
+  "/collections/:id": [missingId, 404, "Collection not found"],
+  "/u/:username/activity": [
+    "baseline-no-public-profile",
+    200,
+    "User not found",
+  ],
+  "/blog/:slug": ["baseline-no-published-post", 200, "Post not found"],
+  "/blog/category/:slug": ["baseline-no-category", 200, "Category not found"],
+  "/blog/tag/:slug": ["baseline-no-tag", 200, "Tag not found"],
+};
+
+const GUARD_SAMPLES = {
+  "/prompts/:slug/edit": FIXTURES["/prompts/:slug"][0],
+  "/library/:slug/edit": FIXTURES["/prompts/:slug"][0],
+  "/library/:slug/versions": FIXTURES["/prompts/:slug"][0],
+  "/skills/:slug/edit": FIXTURES["/skills/:slug"][0],
+  "/workflows/:slug/edit": FIXTURES["/workflows/:slug"][0],
+  "/prompt-kits/:slug/edit": FIXTURES["/prompt-kits/:slug"][0],
+  "/collections/:id/edit": FIXTURES["/collections/:id"][0],
+  "/team/:id/settings": missingId,
+  "/team/:id/activity": missingId,
+  "/blog/admin/posts/:id/edit": missingId,
+};
+
+const GUARD_OUTCOMES = {
+  "/dashboard": { kind: "redirect", path: "/auth", returnTo: "/library" },
+  "/collections/:id/edit": { kind: "redirect", path: "/collections" },
+  "/team/join": {
+    kind: "message",
+    text: "This invite link is missing its token.",
+  },
+  "/activity": {
+    kind: "message",
+    text: "Activity is private to each account. Sign in to see yours.",
+  },
 };
 
 const { routes } = JSON.parse(
@@ -70,34 +74,61 @@ const slug = (u) =>
 const entries = [];
 for (const r of routes) {
   if (r.catchAll) continue;
-  if (!r.params.length) {
+  const { path: route, guard } = r;
+  const name = slug(route);
+  const fixture = FIXTURES[route];
+  const missing = MISSING[route];
+  const guardSample = GUARD_SAMPLES[route];
+  const sampleUrl = (value) =>
+    route.replace(/:(\w+)/, encodeURIComponent(value));
+
+  if (fixture) {
+    const [value, heading] = fixture;
     entries.push({
-      route: r.path,
-      url: r.path,
-      data: "static",
-      guard: r.guard,
-      name: slug(r.path),
+      route,
+      url: sampleUrl(value),
+      data: "fixture",
+      guard,
+      name,
+      expected: { kind: "fixture", heading },
     });
-    continue;
-  }
-  const [value, origin] = SAMPLES[r.path] ?? [null, "unmapped"];
-  if (!value) {
+  } else if (!missing) {
+    const url = guardSample
+      ? sampleUrl(guardSample)
+      : r.params.length
+        ? null
+        : r.path;
+    const expected =
+      GUARD_OUTCOMES[route] ??
+      (guard.startsWith("in-page-")
+        ? { kind: "redirect", path: "/auth" }
+        : undefined);
     entries.push({
-      route: r.path,
-      url: null,
-      data: "UNMAPPED",
-      guard: r.guard,
-      name: slug(r.path),
+      route,
+      url,
+      data: !url
+        ? "UNMAPPED"
+        : !guardSample
+          ? "static"
+          : guardSample === missingId
+            ? "synthetic"
+            : "fixture",
+      guard,
+      name,
+      expected,
     });
-    continue;
   }
-  entries.push({
-    route: r.path,
-    url: r.path.replace(/:(\w+)/, encodeURIComponent(value)),
-    data: origin,
-    guard: r.guard,
-    name: slug(r.path),
-  });
+  if (missing) {
+    const [sample, status, heading] = missing;
+    entries.push({
+      route,
+      url: sampleUrl(sample),
+      data: "synthetic",
+      guard,
+      name: fixture ? `${name}_missing` : name,
+      expected: { kind: "page", status, heading },
+    });
+  }
 }
 
 // The catch-all and the migration scaffolding are photographed too: a 404 that stops
@@ -108,6 +139,7 @@ entries.push({
   data: "synthetic",
   guard: "catch-all",
   name: "catch-all-404",
+  expected: { kind: "page", status: 404, heading: "Page not found" },
 });
 entries.push({
   route: "/__tokens",
@@ -126,7 +158,6 @@ const counts = entries.reduce(
   (a, e) => ((a[e.data] = (a[e.data] ?? 0) + 1), a),
   {},
 );
-console.log(`sitemap paths fetched: ${sitemapPaths.length}`);
 console.log(`urls: ${entries.length}`, JSON.stringify(counts));
 const unmapped = entries.filter((e) => !e.url);
 if (unmapped.length)

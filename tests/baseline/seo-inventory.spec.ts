@@ -1,25 +1,12 @@
-import { test } from "@playwright/test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { entries, openBaselineRoute } from "./routes";
 
 // Records what each route actually puts in <head>, read out of the running app rather
 // than inferred from SEOHead's props.
 //
-// This exists because SEOHead writes the head in a useEffect and renders null, so none
-// of it exists until React has run in a browser. The migration is supposed to move all
-// of it into route metadata; this file is the list of what has to come out the other
-// side, and the thing to diff against afterwards.
-//
 //   npx playwright test --config=playwright.baseline.config.ts seo-inventory
-
-type Entry = { route: string; url: string | null; guard: string; name: string };
-
-const entries: Entry[] = JSON.parse(
-  readFileSync(
-    resolve(process.cwd(), "migration/screenshot-urls.json"),
-    "utf8",
-  ),
-);
 
 type Captured = {
   route: string;
@@ -44,8 +31,8 @@ test.describe.configure({ mode: "serial" });
 for (const entry of entries) {
   const testFn = entry.url ? test : test.skip;
   testFn(`seo ${entry.name}`, async ({ page }) => {
-    await page.goto(entry.url!, { waitUntil: "networkidle" });
-    // SEOHead writes the head from an effect, so give React a paint to get there.
+    await openBaselineRoute(page, entry.url!, entry.expected);
+    // Allow client-side head updates to settle before taking the inventory.
     await page.waitForTimeout(400);
 
     // Read the whole head in one evaluate. A Playwright locator waits for an element
@@ -80,6 +67,16 @@ for (const entry of entries) {
         jsonLdTypes,
       };
     });
+
+    if (entry.expected?.kind === "fixture") {
+      expect(head.title, `${entry.url} document title`).toBe(
+        `${entry.expected.heading} | Querino`,
+      );
+      expect(
+        head.canonical && new URL(head.canonical).pathname,
+        `${entry.url} canonical path`,
+      ).toBe(entry.url);
+    }
 
     captured.push({ route: entry.route, url: entry.url!, ...head });
   });
