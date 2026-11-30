@@ -26,6 +26,8 @@ import {
   useAddItemsToCollection,
   useRemoveFromCollection,
   useCollectionItemDetails,
+  useVisitorCollectionItems,
+  COLLECTION_ITEM_TABLES,
   type CollectionItemSummary,
 } from "@/hooks/useCollections";
 import {
@@ -48,16 +50,7 @@ import type { CollectionItem, CollectionWithOwner } from "@/types/collection";
 import {
   ARTIFACT_DETAIL_ROUTE,
   artifactDetailPath,
-  type ArtifactListTable,
 } from "@/lib/artifactListColumns";
-
-const itemTables = {
-  prompt: "prompts",
-  skill: "skills",
-  workflow: "workflows",
-  prompt_kit: "prompt_kits",
-  claw: null,
-} satisfies Record<CollectionItem["item_type"], ArtifactListTable | null>;
 
 /** Shown while the collection loads, and while a signed-in visitor's private collection is asked for again. */
 export function CollectionDetailSkeleton() {
@@ -109,16 +102,16 @@ export default function CollectionDetail({
     id || "",
     initial,
   );
-  const membership = useCollectionItems(accountPending ? "" : id || "");
+  const membership = useCollectionItems(user ? id || "" : "");
   const items = membership.data;
-  const details = useCollectionItemDetails(accountPending ? undefined : items);
+  const details = useCollectionItemDetails(user ? items : undefined);
+  const visitorItems = useVisitorCollectionItems(isVisitor ? id || "" : "");
+  const visitorItemsSettled =
+    visitorItems.isFetchedAfterMount && visitorItems.fetchStatus === "idle";
   const visitorItemsFailed =
-    isVisitor && (membership.isError || details.isError);
+    isVisitor && visitorItemsSettled && visitorItems.isError;
   const showItemTotals =
-    !!user ||
-    (isVisitor &&
-      membership.isSuccess &&
-      (membership.data.length === 0 || details.isSuccess));
+    !!user || (isVisitor && visitorItemsSettled && visitorItems.isSuccess);
 
   const createCollection = useCreateCollection();
   const addItemsToCollection = useAddItemsToCollection();
@@ -129,17 +122,14 @@ export default function CollectionDetail({
 
   const isOwner = user?.id === collection?.owner_id;
 
-  const itemsWithData = useMemo(
-    () =>
-      (items ?? [])
-        .map((item) => {
-          const data: CollectionItemSummary | null =
-            details.data?.[`${item.item_type}:${item.item_id}`] ?? null;
-          return { ...item, data };
-        })
-        .filter((item) => !isVisitor || item.data !== null),
-    [items, details.data, isVisitor],
-  );
+  const itemsWithData = useMemo(() => {
+    if (isVisitor) return showItemTotals ? (visitorItems.data ?? []) : [];
+    return (items ?? []).map((item) => {
+      const data: CollectionItemSummary | null =
+        details.data?.[`${item.item_type}:${item.item_id}`] ?? null;
+      return { ...item, data };
+    });
+  }, [items, details.data, isVisitor, showItemTotals, visitorItems.data]);
 
   // Filter items by type
   const filteredItems = useMemo(() => {
@@ -247,10 +237,9 @@ export default function CollectionDetail({
     }
   };
 
-  const getItemLink = (
-    item: CollectionItem & { data: CollectionItemSummary | null },
-  ) => {
-    const table = itemTables[item.item_type];
+  const getItemLink = (item: any) => {
+    const itemType: CollectionItem["item_type"] = item.item_type;
+    const table = COLLECTION_ITEM_TABLES[itemType];
     if (!table) return "#";
     if (isVisitor && item.data) return artifactDetailPath(table, item.data);
     const address = item.data?.slug || item.item_id;

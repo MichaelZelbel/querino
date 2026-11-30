@@ -348,3 +348,27 @@ The `any` count is unchanged at 205, exactly the ratchet ceiling.
 - screenshots: no new drift beyond the two fixes above
 - session contract: 5/5
 - `npm run check`: green, 0 errors, `any` ceiling unmoved at 205
+
+### Seeded public collections and catalog
+
+This variant uses the stock test copy. Choose a free loopback port for `PORT`
+before building so the sitemap includes canonical URLs on the preview origin.
+
+```bash
+harness/test-copy.sh up >/dev/null &&
+  copy_exports="$(harness/test-copy.sh env)" &&
+  eval "$copy_exports" &&
+  VITE_SITE_ORIGIN="http://127.0.0.1:$PORT" npm run build
+```
+
+Start `npm run preview -- --port "$PORT"` as described above. Once the preview
+responds, run the spec with the same port and the test-copy exports:
+
+```bash
+copy_exports="$(harness/test-copy.sh env)" &&
+  eval "$copy_exports" &&
+  QUERINO_TEST_APP_URL="http://127.0.0.1:$PORT" \
+    npx playwright test --config=playwright.local.config.ts tests/local/collection-visibility.spec.ts
+```
+
+Stop the owned preview and run `harness/test-copy.sh down`.

@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { INDEX_PAGE } from "@/lib/publicIndex";
+import type { ArtifactListTable } from "@/lib/artifactListColumns";
 import { toast } from "sonner";
 import type {
   Collection,
@@ -113,7 +115,10 @@ export interface CollectionItemSummary {
 }
 
 // "claw" rows can still exist in old collections; the table is gone.
-const ITEM_TABLES: Record<CollectionItem["item_type"], string | null> = {
+export const COLLECTION_ITEM_TABLES: Record<
+  CollectionItem["item_type"],
+  ArtifactListTable | null
+> = {
   prompt: "prompts",
   skill: "skills",
   workflow: "workflows",
@@ -121,12 +126,43 @@ const ITEM_TABLES: Record<CollectionItem["item_type"], string | null> = {
   claw: null,
 };
 
-/**
- * Resolve the rows behind a collection's items, keyed "<item_type>:<item_id>".
- * The pages used to look items up in the public catalogue hooks, so a private
- * prompt in the owner's own collection showed as "Unknown". Fetching the
- * referenced ids directly lets row-level security decide what is visible.
- */
+async function resolveCollectionItemDetails(
+  items: CollectionItem[],
+  signal: AbortSignal,
+) {
+  const idsByType = new Map<CollectionItem["item_type"], Set<string>>();
+  for (const item of items) {
+    if (!COLLECTION_ITEM_TABLES[item.item_type]) continue;
+    const ids = idsByType.get(item.item_type) ?? new Set<string>();
+    ids.add(item.item_id);
+    idsByType.set(item.item_type, ids);
+  }
+
+  const details: Record<string, CollectionItemSummary> = {};
+  await Promise.all(
+    [...idsByType].map(async ([type, ids]) => {
+      const table = COLLECTION_ITEM_TABLES[type];
+      if (!table) return;
+      const itemIds = [...ids];
+      // Bound the GET URL as well as the number of rows PostgREST can return.
+      const batchSize = 100;
+      for (let start = 0; start < itemIds.length; start += batchSize) {
+        const { data, error } = await supabase
+          .from(table)
+          .select("id, slug, title, description")
+          .in("id", itemIds.slice(start, start + batchSize))
+          .abortSignal(signal);
+        if (error) throw error;
+        for (const row of data ?? []) {
+          details[`${type}:${row.id}`] = row;
+        }
+      }
+    }),
+  );
+  return details;
+}
+
+/** Resolve member rows under the caller's artifact visibility rules. */
 export function useCollectionItemDetails(items: CollectionItem[] | undefined) {
   const key =
     items
@@ -136,32 +172,38 @@ export function useCollectionItemDetails(items: CollectionItem[] | undefined) {
 
   return useQuery({
     queryKey: ["collection-item-details", key],
-    queryFn: async () => {
-      const idsByType = new Map<CollectionItem["item_type"], string[]>();
-      for (const item of items ?? []) {
-        if (!ITEM_TABLES[item.item_type]) continue;
-        const ids = idsByType.get(item.item_type) ?? [];
-        ids.push(item.item_id);
-        idsByType.set(item.item_type, ids);
+    queryFn: ({ signal }) => resolveCollectionItemDetails(items ?? [], signal),
+    enabled: !!items?.length,
+  });
+}
+
+export function useVisitorCollectionItems(collectionId: string) {
+  return useQuery({
+    queryKey: ["collection-items", collectionId, "visitor"],
+    enabled: !!collectionId,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      const items: CollectionItem[] = [];
+      for (let from = 0; ; from += INDEX_PAGE) {
+        const { data, error } = await supabase
+          .from("collection_items")
+          .select("*")
+          .eq("collection_id", collectionId)
+          .order("sort_order", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, from + INDEX_PAGE - 1)
+          .abortSignal(signal);
+        if (error) throw error;
+        items.push(...(data as CollectionItem[]));
+        if (data.length < INDEX_PAGE) break;
       }
 
-      const details: Record<string, CollectionItemSummary> = {};
-      await Promise.all(
-        [...idsByType].map(async ([type, ids]) => {
-          const { data, error } = await supabase
-            .from(ITEM_TABLES[type] as never)
-            .select("id, slug, title, description")
-            .in("id", ids);
-          if (error) throw error;
-          for (const row of (data ??
-            []) as unknown as CollectionItemSummary[]) {
-            details[`${type}:${row.id}`] = row;
-          }
-        }),
-      );
-      return details;
+      const details = await resolveCollectionItemDetails(items, signal);
+      return items.flatMap((item) => {
+        const data = details[`${item.item_type}:${item.item_id}`];
+        return data ? [{ ...item, data }] : [];
+      });
     },
-    enabled: !!items && items.length > 0,
   });
 }
 
@@ -175,17 +217,17 @@ export function useOwnItemsForPicker(
   itemType: CollectionItem["item_type"],
   userId: string | undefined,
 ) {
-  const table = ITEM_TABLES[itemType];
+  const table = COLLECTION_ITEM_TABLES[itemType];
   return useQuery({
     queryKey: ["collection-picker-items", itemType, userId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from(table as never)
+        .from(table!)
         .select("id, title")
         .eq("author_id", userId!)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data ?? []) as unknown as { id: string; title: string }[];
+      return data ?? [];
     },
     enabled: !!userId && !!table,
   });
