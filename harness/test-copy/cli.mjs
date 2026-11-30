@@ -614,6 +614,18 @@ async function up() {
   log("seeding prompts, skills, workflows, a prompt kit and a collection");
   psql(fs.readFileSync(path.join(HERE, "seed.sql"), "utf8"));
 
+  // The migrations seed every call site's configuration row with provider
+  // 'lovable', and a row's provider wins over the code default. The copy only
+  // ever holds an OpenRouter key, so with those rows every AI call (the
+  // moderation worker included) failed on "LOVABLE_API_KEY is not configured"
+  // before reaching a verdict. Point the copy's Lovable rows at OpenRouter,
+  // which serves the same model ids, so the AI features run when AI is on.
+  if (ai) {
+    psql(`update public.llm_call_configs set provider = 'openrouter'
+          where provider = 'lovable';`);
+    log("AI call configurations point at OpenRouter, the key this copy holds");
+  }
+
   // An MCP token for test-author, stored as the app stores one: its SHA-256.
   const token = `qrn_mcp_${randomBytes(32).toString("base64url")}`;
   writeSecret("author-mcp-token", token);
