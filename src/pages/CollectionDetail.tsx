@@ -26,6 +26,7 @@ import {
   useAddItemsToCollection,
   useRemoveFromCollection,
   useCollectionItemDetails,
+  type CollectionItemSummary,
 } from "@/hooks/useCollections";
 import {
   AlertDialog,
@@ -43,13 +44,20 @@ import { Footer } from "@/components/layout/Footer";
 import { toast } from "sonner";
 import { CommentsSection } from "@/components/comments";
 import { itemTypeLabel } from "@/components/activity/activityLabels";
-import type { CollectionWithOwner } from "@/types/collection";
+import type { CollectionItem, CollectionWithOwner } from "@/types/collection";
+import {
+  ARTIFACT_DETAIL_ROUTE,
+  artifactDetailPath,
+  type ArtifactListTable,
+} from "@/lib/artifactListColumns";
 
-// A collection holds prompts, skills, workflows and prompt kits. They are different
-// types, but this view reads only the fields all four share. Naming that shape stops
-// `data` being inferred as null-only, which is what made every read of it an error.
-type CollectionItemData =
-  { id: string; title: string; description: string | null } | null | undefined;
+const itemTables = {
+  prompt: "prompts",
+  skill: "skills",
+  workflow: "workflows",
+  prompt_kit: "prompt_kits",
+  claw: null,
+} satisfies Record<CollectionItem["item_type"], ArtifactListTable | null>;
 
 /** Shown while the collection loads, and while a signed-in visitor's private collection is asked for again. */
 export function CollectionDetailSkeleton() {
@@ -92,17 +100,25 @@ export default function CollectionDetail({
 }) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuthContext();
+  const { user, loading: loadingAuth } = useAuthContext();
+  const accountPending = !user && loadingAuth;
+  const isVisitor = !user && !loadingAuth;
   const [activeFilter, setActiveFilter] = useState<string>("all");
 
   const { data: collection, isLoading: loadingCollection } = useCollection(
     id || "",
     initial,
   );
-  const { data: items, isLoading: loadingItems } = useCollectionItems(id || "");
-  // Items are resolved by id, whatever their visibility. Looking them up in the
-  // public catalogue hooks showed the owner's private items as "Unknown item".
-  const { data: itemDetails } = useCollectionItemDetails(items);
+  const membership = useCollectionItems(accountPending ? "" : id || "");
+  const items = membership.data;
+  const details = useCollectionItemDetails(accountPending ? undefined : items);
+  const visitorItemsFailed =
+    isVisitor && (membership.isError || details.isError);
+  const showItemTotals =
+    !!user ||
+    (isVisitor &&
+      membership.isSuccess &&
+      (membership.data.length === 0 || details.isSuccess));
 
   const createCollection = useCreateCollection();
   const addItemsToCollection = useAddItemsToCollection();
@@ -113,16 +129,17 @@ export default function CollectionDetail({
 
   const isOwner = user?.id === collection?.owner_id;
 
-  // Get full item data
-  const itemsWithData = useMemo(() => {
-    return (
-      items?.map((item) => {
-        const data: CollectionItemData =
-          itemDetails?.[`${item.item_type}:${item.item_id}`] ?? null;
-        return { ...item, data };
-      }) || []
-    );
-  }, [items, itemDetails]);
+  const itemsWithData = useMemo(
+    () =>
+      (items ?? [])
+        .map((item) => {
+          const data: CollectionItemSummary | null =
+            details.data?.[`${item.item_type}:${item.item_id}`] ?? null;
+          return { ...item, data };
+        })
+        .filter((item) => !isVisitor || item.data !== null),
+    [items, details.data, isVisitor],
+  );
 
   // Filter items by type
   const filteredItems = useMemo(() => {
@@ -230,19 +247,14 @@ export default function CollectionDetail({
     }
   };
 
-  const getItemLink = (item: any) => {
-    switch (item.item_type) {
-      case "prompt":
-        return `/prompts/${item.data?.slug || item.item_id}`;
-      case "skill":
-        return `/skills/${item.data?.slug || item.item_id}`;
-      case "workflow":
-        return `/workflows/${item.data?.slug || item.item_id}`;
-      case "prompt_kit":
-        return `/prompt-kits/${item.data?.slug || item.item_id}`;
-      default:
-        return "#";
-    }
+  const getItemLink = (
+    item: CollectionItem & { data: CollectionItemSummary | null },
+  ) => {
+    const table = itemTables[item.item_type];
+    if (!table) return "#";
+    if (isVisitor && item.data) return artifactDetailPath(table, item.data);
+    const address = item.data?.slug || item.item_id;
+    return ARTIFACT_DETAIL_ROUTE[table].replace("$slug", () => address);
   };
 
   return (
@@ -291,7 +303,7 @@ export default function CollectionDetail({
                 <Button
                   variant="outline"
                   onClick={handleCloneCollection}
-                  disabled={cloning || loadingItems}
+                  disabled={cloning || accountPending || membership.isLoading}
                 >
                   {cloning ? (
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -327,14 +339,16 @@ export default function CollectionDetail({
           <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="all" className="gap-2">
               All
-              <Badge variant="secondary" className="h-5 px-1.5">
-                {itemsWithData.length}
-              </Badge>
+              {showItemTotals && (
+                <Badge variant="secondary" className="h-5 px-1.5">
+                  {itemsWithData.length}
+                </Badge>
+              )}
             </TabsTrigger>
             <TabsTrigger value="prompt" className="gap-2">
               <FileText className="h-3.5 w-3.5" />
               Prompts
-              {itemCounts.prompt > 0 && (
+              {showItemTotals && itemCounts.prompt > 0 && (
                 <Badge variant="secondary" className="h-5 px-1.5">
                   {itemCounts.prompt}
                 </Badge>
@@ -343,7 +357,7 @@ export default function CollectionDetail({
             <TabsTrigger value="skill" className="gap-2">
               <BookOpen className="h-3.5 w-3.5" />
               Skills
-              {itemCounts.skill > 0 && (
+              {showItemTotals && itemCounts.skill > 0 && (
                 <Badge variant="secondary" className="h-5 px-1.5">
                   {itemCounts.skill}
                 </Badge>
@@ -352,7 +366,7 @@ export default function CollectionDetail({
             <TabsTrigger value="workflow" className="gap-2">
               <Workflow className="h-3.5 w-3.5" />
               Workflows
-              {itemCounts.workflow > 0 && (
+              {showItemTotals && itemCounts.workflow > 0 && (
                 <Badge variant="secondary" className="h-5 px-1.5">
                   {itemCounts.workflow}
                 </Badge>
@@ -361,7 +375,7 @@ export default function CollectionDetail({
             <TabsTrigger value="prompt_kit" className="gap-2">
               <Package className="h-3.5 w-3.5" />
               Prompt Kits
-              {itemCounts.prompt_kit > 0 && (
+              {showItemTotals && itemCounts.prompt_kit > 0 && (
                 <Badge variant="secondary" className="h-5 px-1.5">
                   {itemCounts.prompt_kit}
                 </Badge>
@@ -371,20 +385,28 @@ export default function CollectionDetail({
         </Tabs>
 
         {/* Items */}
-        <div className="space-y-3">
+        <section aria-label="Collection items" className="space-y-3">
           <h2 className="text-lg font-semibold">
             {activeFilter === "all"
               ? "All Items"
               : (() => {
                   const label = itemTypeLabel(activeFilter);
                   return `${label.charAt(0).toUpperCase() + label.slice(1)}s`;
-                })()}{" "}
-            ({filteredItems.length})
+                })()}
+            {showItemTotals && ` (${filteredItems.length})`}
           </h2>
 
-          {loadingItems ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          {visitorItemsFailed ? (
+            <p role="alert" className="text-muted-foreground">
+              Failed to load collection items.
+            </p>
+          ) : !showItemTotals || membership.isLoading ? (
+            <div role="status" className="flex justify-center py-12">
+              <Loader2
+                aria-hidden="true"
+                className="h-6 w-6 animate-spin text-muted-foreground"
+              />
+              <span className="sr-only">Loading collection items</span>
             </div>
           ) : filteredItems.length > 0 ? (
             <div className="space-y-2">
@@ -473,7 +495,7 @@ export default function CollectionDetail({
               </CardContent>
             </Card>
           )}
-        </div>
+        </section>
 
         {/* Comments & Discussion */}
         <div className="mt-8">
