@@ -59,6 +59,7 @@ function isRestProbe(request) {
 
 async function restrictRequests(ctx, origins, violations, abortProbe = false) {
   let closing = false;
+  let webSocketRefusals = 0;
 
   async function untilClosing(handle, request) {
     try {
@@ -103,13 +104,19 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
   await ctx.routeWebSocket("**/*", (socket) =>
     untilClosing(async (socket) => {
       violations.add("Blocked a browser WebSocket connection.");
+      webSocketRefusals += 1;
       await socket.close();
     }, socket),
   );
 
-  return async () => {
-    closing = true;
-    await ctx.close();
+  return {
+    get webSocketRefusals() {
+      return webSocketRefusals;
+    },
+    async close() {
+      closing = true;
+      await ctx.close();
+    },
   };
 }
 
@@ -119,7 +126,7 @@ async function verifyPreview(browser, base, { api, anonKey }) {
     "Rebuild and restart the preview with the current test-copy exports.";
   const unverified = `Preview configuration could not be verified. ${rebuild}`;
   const violations = new Set();
-  const close = await restrictRequests(ctx, [base], violations, true);
+  const { close } = await restrictRequests(ctx, [base], violations, true);
   let refusal;
   try {
     const page = await ctx.newPage();
@@ -200,7 +207,7 @@ async function signIn({ api, anonKey, email, password }) {
   return Array.from(storage, ([name, value]) => ({ name, value }));
 }
 
-async function checkBehaviours(ctx, BASE) {
+async function checkBehaviours(ctx, BASE, diagnostics) {
   const results = [];
   const check = (name, ok, detail = "") => {
     results.push({ name, ok, detail });
@@ -313,9 +320,11 @@ async function checkBehaviours(ctx, BASE) {
   // 4. The OAuth round trip parks its destination where it can find it again.
   {
     const page = await ctx.newPage();
+    diagnostics.authNavigation = "started";
     await page.goto(`${BASE}/auth?redirect=/settings`, {
       waitUntil: "networkidle",
     });
+    diagnostics.authNavigation = "completed";
     await page.waitForTimeout(1200);
     // storeRedirectPath writes querino_redirect_path before handing off to the provider.
     const wrote = await page.evaluate(() => {
@@ -375,13 +384,28 @@ try {
       viewport: { width: 1440, height: 900 },
       storageState: { cookies: [], origins: [{ origin: base, localStorage }] },
     });
-    const close = await restrictRequests(ctx, [base, copy.api], violations);
+    const restriction = await restrictRequests(
+      ctx,
+      [base, copy.api],
+      violations,
+    );
+    const diagnostics = { authNavigation: "not reached" };
     try {
-      const passed = await checkBehaviours(ctx, base);
-      for (const violation of violations) console.error(violation);
+      const passed = await checkBehaviours(ctx, base, diagnostics);
       process.exitCode = passed && !violations.size ? 0 : 1;
+    } catch (error) {
+      const { webSocketRefusals } = restriction;
+      const authNavigation =
+        diagnostics.authNavigation === "started"
+          ? "rejected"
+          : diagnostics.authNavigation;
+      console.error(
+        `WebSocket callback: ${webSocketRefusals ? "ran" : "not reached"}; WebSocket refusals: ${webSocketRefusals}; auth navigation: ${authNavigation}`,
+      );
+      throw error;
     } finally {
-      await close();
+      for (const violation of violations) console.error(violation);
+      await restriction.close();
     }
   } finally {
     await browser.close();

@@ -82,6 +82,10 @@ async function runBrowser(t, scenario = {}) {
 
   const preview = await serve(t, (request, response) => {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
+    if (scenario.authNavigationFails && path === "/auth") {
+      request.socket.destroy();
+      return;
+    }
     if (path === "/supabase.js") {
       response.setHeader("Content-Type", "text/javascript");
       response.end(sdk);
@@ -326,6 +330,32 @@ for (const [settingsFault, diagnostic] of [
     assert.equal(run.code, 1);
     assert.match(run.stderr, diagnostic);
     assert.match(run.stdout, /5\/5 behaviours hold/);
+    assert.equal(run.tokenPosts, 1);
+    assert.equal(run.foreignRequests, 0);
+  });
+}
+
+for (const settingsFault of ["socket", undefined]) {
+  test(`reports an auth navigation failure ${settingsFault ? "with" : "without"} WebSocket refusals`, async (t) => {
+    const run = await runBrowser(t, {
+      settingsFault,
+      authNavigationFails: true,
+    });
+    assert.equal(run.code, 1, run.stdout + run.stderr);
+    const [diagnostics, ...errors] = run.stderr.split("\n");
+    const callback = settingsFault ? "ran" : "not reached";
+    const refusals = settingsFault ? 2 : 0;
+    assert.equal(
+      diagnostics,
+      `WebSocket callback: ${callback}; WebSocket refusals: ${refusals}; auth navigation: rejected`,
+      run.stderr,
+    );
+    if (settingsFault) {
+      assert.equal(errors.shift(), "Blocked a browser WebSocket connection.");
+    } else {
+      assert.doesNotMatch(run.stderr, /Blocked a browser WebSocket connection/);
+    }
+    assert.match(errors[0], /page\.goto: .*\/auth\?redirect=\/settings/);
     assert.equal(run.tokenPosts, 1);
     assert.equal(run.foreignRequests, 0);
   });
