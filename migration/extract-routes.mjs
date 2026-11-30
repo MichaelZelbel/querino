@@ -6,8 +6,8 @@
 // routes.txt is diffed against routes.before.txt, which is the frozen pre-migration list
 // and must never be regenerated.
 //
-//   node migration/extract-routes.mjs
-//   diff --strip-trailing-cr migration/routes.before.txt migration/routes.txt
+// Extraction overwrites migration/routes.json and migration/routes.txt. Follow
+// READINESS.md §4 to compare in a disposable worktree and preserve the capture catalog.
 //
 // The --strip-trailing-cr matters on Windows: routes.before.txt went through git with
 // CRLF, and without it every line reads as changed.

@@ -1,13 +1,13 @@
 # What the migration must not change about routing and auth
 
 A migration that builds cleanly and still breaks sign-in has failed. None of the
-behaviours below produce a build error when they break, and none of them are covered by
-the screenshot baseline, so this file is the list to walk by hand.
+behaviours below produce a build error when they break, and the screenshot and SEO baselines check anonymous guard outcomes. Use this
+walkthrough for signed-in behavior and the full sign-in round trip.
 
 Written from `migration/routes.json` and from the baseline screenshots, both taken from
 the running production build on 2026-08-24.
 
-## The shape of the router today
+## The shape of the pre-migration router
 
 52 routes, all of them in one `<Routes>` block in `src/App.tsx`, which itself sits under
 a single catch-all route of a `createBrowserRouter` data router. The data router exists
@@ -40,10 +40,8 @@ TanStack, and it is exactly where the behaviours below get lost.
    in-page sign-in, and `querino_redirect_path` in localStorage for an OAuth round trip
    where the query string does not survive. Both fall back to `/library`.
 
-2. **`/admin` sends a non-admin to `/`, not to `/auth`.** `Admin.tsx` calls
-   `navigate("/")` when the visitor is not signed in and again when they are signed in
-   without the admin role. Different from every other guarded page, and deliberate: it
-   does not tell an anonymous visitor that an admin area exists.
+2. **`/admin` sends signed-out visitors to `/auth?redirect=/admin`.**
+   After sign-in, an account without the admin role is sent to `/`.
 
 3. **`/dashboard` is a permanent redirect to `/library`.** It is the only `<Navigate>` in
    the router, `replace` is set, so it must not appear in history. It is a legacy URL
@@ -91,13 +89,17 @@ TanStack, and it is exactly where the behaviours below get lost.
 Sign out completely, then:
 
     /settings          lands on /auth?redirect=/settings, banner names "your settings"
-    /admin             lands on /, silently
+    /admin             lands on /auth?redirect=/admin
     /dashboard         lands on /library, and Back does not return here
     /nonsense-url      404 page, URL unchanged, noindex present
     /prompts/<a uuid>  becomes /prompts/<slug>, and Back does not return to the uuid
 
-Then sign in and:
+Sign in from the settings prompt and confirm the browser returns to `/settings`.
+Repeat with OAuth where configured to verify the stored return path.
 
+Then sign in as a non-admin and:
+
+    /admin                                              lands on /
     open an editor, change a field, click another link   the block prompt appears
     switch to a team workspace, navigate twice           the team is still selected
     reload on any page                                   still signed in

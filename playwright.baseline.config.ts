@@ -7,13 +7,9 @@ import { defineConfig, devices } from "@playwright/test";
 // It photographs every route against the PRODUCTION BUILD, not the dev server, so the
 // baseline and the post-migration comparison are taken of the same kind of artifact.
 //
-//   npm run build
-//   npx playwright test --config=playwright.baseline.config.ts
-//
-// Output directory is switchable so the same spec produces baseline/, after-prep/ and
-// after-migration/ without editing anything:
-//
-//   SHOT_DIR=after-prep npx playwright test --config=playwright.baseline.config.ts
+// See migration/READINESS.md §4 for the isolated build and both capture commands.
+// By default Playwright starts the built Worker and requires port 4173 to be free.
+// SHOT_BASE_URL opts into an explicitly managed preview.
 
 export default defineConfig({
   testDir: "./tests/baseline",
@@ -29,20 +25,19 @@ export default defineConfig({
   reporter: [["list"]],
 
   use: {
-    baseURL: process.env.SHOT_BASE_URL ?? "http://localhost:4173",
+    baseURL: process.env.SHOT_BASE_URL ?? "http://127.0.0.1:4173",
     // defaultTheme is "system" (next-themes), so the OS preference decides light vs
     // dark. Pin it, or the baseline changes with whoever runs it.
     colorScheme: "light",
-    reducedMotion: "reduce",
     ...devices["Desktop Chrome"],
   },
 
   webServer: process.env.SHOT_BASE_URL
     ? undefined
     : {
-        command: "npx vite preview --port 4173 --strictPort",
-        url: "http://localhost:4173",
-        reuseExistingServer: true,
+        command: "npm run preview -- --port 4173",
+        port: 4173,
+        reuseExistingServer: false,
         timeout: 120_000,
       },
 });
