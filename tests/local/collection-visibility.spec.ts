@@ -226,18 +226,15 @@ async function withFixtureCleanup(
   run: () => Promise<void>,
   cleanup: () => Promise<void>,
 ) {
-  let passed = false;
   try {
     await run();
-    passed = true;
-  } finally {
-    try {
-      await cleanup();
-    } catch (error) {
-      if (passed) throw error;
-      console.error("Fixture cleanup also failed", error);
-    }
+  } catch (error) {
+    await cleanup().catch((cleanupError) => {
+      console.error("Fixture cleanup also failed", cleanupError);
+    });
+    throw error;
   }
+  await cleanup();
 }
 
 test("a collection with no members settles at zero", async ({
