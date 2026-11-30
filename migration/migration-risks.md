@@ -47,9 +47,9 @@ structured data is identical `Organization` + `WebSite` on every single route.
 **Why not fixed:** rebuilding it now, against a framework that is not here yet, is the
 one change most likely to be thrown away.
 **What the migration must do:** move every field in `migration/seo-inventory.md` into
-TanStack route metadata, then re-run
-`npx playwright test --config=playwright.baseline.config.ts seo-inventory` and diff
-`seo-inventory.json`. Nothing may go missing, and canonical URLs must stop depending on
+TanStack route metadata. To compare against the current Worker, follow the
+[isolated-copy setup and full single-worker SEO capture](READINESS.md#4-the-baseline-and-the-exact-commands-to-compare-against-it)
+and diff `seo-inventory.json`. Nothing may go missing, and canonical URLs must stop depending on
 which host served the page.
 
 ---
