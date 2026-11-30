@@ -67,6 +67,10 @@ import { Route as WorkflowsSlugIndexRouteImport } from './routes/workflows/$slug
 import { Route as WorkflowsSlugEditRouteImport } from './routes/workflows/$slug.edit'
 import { Route as BlogAdminPostsIndexRouteImport } from './routes/blog/admin/posts/index'
 import { Route as BlogAdminPostsNewRouteImport } from './routes/blog/admin/posts/new'
+import { Route as PromptKitsBySlugSlugViewRouteImport } from './routes/prompt-kits/by-slug.$slug.view'
+import { Route as PromptsBySlugSlugViewRouteImport } from './routes/prompts/by-slug.$slug.view'
+import { Route as SkillsBySlugSlugViewRouteImport } from './routes/skills/by-slug.$slug.view'
+import { Route as WorkflowsBySlugSlugViewRouteImport } from './routes/workflows/by-slug.$slug.view'
 import { Route as BlogAdminPostsIdEditRouteImport } from './routes/blog/admin/posts/$id.edit'
 
 const IndexRoute = IndexRouteImport.update({
@@ -359,6 +363,27 @@ const BlogAdminPostsNewRoute = BlogAdminPostsNewRouteImport.update({
   path: '/blog/admin/posts/new',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PromptKitsBySlugSlugViewRoute =
+  PromptKitsBySlugSlugViewRouteImport.update({
+    id: '/prompt-kits/by-slug/$slug/view',
+    path: '/prompt-kits/by-slug/$slug/view',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const PromptsBySlugSlugViewRoute = PromptsBySlugSlugViewRouteImport.update({
+  id: '/prompts/by-slug/$slug/view',
+  path: '/prompts/by-slug/$slug/view',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SkillsBySlugSlugViewRoute = SkillsBySlugSlugViewRouteImport.update({
+  id: '/skills/by-slug/$slug/view',
+  path: '/skills/by-slug/$slug/view',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkflowsBySlugSlugViewRoute = WorkflowsBySlugSlugViewRouteImport.update({
+  id: '/workflows/by-slug/$slug/view',
+  path: '/workflows/by-slug/$slug/view',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BlogAdminPostsIdEditRoute = BlogAdminPostsIdEditRouteImport.update({
   id: '/blog/admin/posts/$id/edit',
   path: '/blog/admin/posts/$id/edit',
@@ -423,6 +448,10 @@ export interface FileRoutesByFullPath {
   '/u/$username/': typeof UUsernameIndexRoute
   '/workflows/$slug/': typeof WorkflowsSlugIndexRoute
   '/blog/admin/posts/new': typeof BlogAdminPostsNewRoute
+  '/prompt-kits/by-slug/$slug/view': typeof PromptKitsBySlugSlugViewRoute
+  '/prompts/by-slug/$slug/view': typeof PromptsBySlugSlugViewRoute
+  '/skills/by-slug/$slug/view': typeof SkillsBySlugSlugViewRoute
+  '/workflows/by-slug/$slug/view': typeof WorkflowsBySlugSlugViewRoute
   '/blog/admin/posts/': typeof BlogAdminPostsIndexRoute
   '/blog/admin/posts/$id/edit': typeof BlogAdminPostsIdEditRoute
 }
@@ -484,6 +513,10 @@ export interface FileRoutesByTo {
   '/u/$username': typeof UUsernameIndexRoute
   '/workflows/$slug': typeof WorkflowsSlugIndexRoute
   '/blog/admin/posts/new': typeof BlogAdminPostsNewRoute
+  '/prompt-kits/by-slug/$slug/view': typeof PromptKitsBySlugSlugViewRoute
+  '/prompts/by-slug/$slug/view': typeof PromptsBySlugSlugViewRoute
+  '/skills/by-slug/$slug/view': typeof SkillsBySlugSlugViewRoute
+  '/workflows/by-slug/$slug/view': typeof WorkflowsBySlugSlugViewRoute
   '/blog/admin/posts': typeof BlogAdminPostsIndexRoute
   '/blog/admin/posts/$id/edit': typeof BlogAdminPostsIdEditRoute
 }
@@ -546,6 +579,10 @@ export interface FileRoutesById {
   '/u/$username/': typeof UUsernameIndexRoute
   '/workflows/$slug/': typeof WorkflowsSlugIndexRoute
   '/blog/admin/posts/new': typeof BlogAdminPostsNewRoute
+  '/prompt-kits/by-slug/$slug/view': typeof PromptKitsBySlugSlugViewRoute
+  '/prompts/by-slug/$slug/view': typeof PromptsBySlugSlugViewRoute
+  '/skills/by-slug/$slug/view': typeof SkillsBySlugSlugViewRoute
+  '/workflows/by-slug/$slug/view': typeof WorkflowsBySlugSlugViewRoute
   '/blog/admin/posts/': typeof BlogAdminPostsIndexRoute
   '/blog/admin/posts/$id/edit': typeof BlogAdminPostsIdEditRoute
 }
@@ -609,6 +646,10 @@ export interface FileRouteTypes {
     | '/u/$username/'
     | '/workflows/$slug/'
     | '/blog/admin/posts/new'
+    | '/prompt-kits/by-slug/$slug/view'
+    | '/prompts/by-slug/$slug/view'
+    | '/skills/by-slug/$slug/view'
+    | '/workflows/by-slug/$slug/view'
     | '/blog/admin/posts/'
     | '/blog/admin/posts/$id/edit'
   fileRoutesByTo: FileRoutesByTo
@@ -670,6 +711,10 @@ export interface FileRouteTypes {
     | '/u/$username'
     | '/workflows/$slug'
     | '/blog/admin/posts/new'
+    | '/prompt-kits/by-slug/$slug/view'
+    | '/prompts/by-slug/$slug/view'
+    | '/skills/by-slug/$slug/view'
+    | '/workflows/by-slug/$slug/view'
     | '/blog/admin/posts'
     | '/blog/admin/posts/$id/edit'
   id:
@@ -731,6 +776,10 @@ export interface FileRouteTypes {
     | '/u/$username/'
     | '/workflows/$slug/'
     | '/blog/admin/posts/new'
+    | '/prompt-kits/by-slug/$slug/view'
+    | '/prompts/by-slug/$slug/view'
+    | '/skills/by-slug/$slug/view'
+    | '/workflows/by-slug/$slug/view'
     | '/blog/admin/posts/'
     | '/blog/admin/posts/$id/edit'
   fileRoutesById: FileRoutesById
@@ -793,6 +842,10 @@ export interface RootRouteChildren {
   UUsernameIndexRoute: typeof UUsernameIndexRoute
   WorkflowsSlugIndexRoute: typeof WorkflowsSlugIndexRoute
   BlogAdminPostsNewRoute: typeof BlogAdminPostsNewRoute
+  PromptKitsBySlugSlugViewRoute: typeof PromptKitsBySlugSlugViewRoute
+  PromptsBySlugSlugViewRoute: typeof PromptsBySlugSlugViewRoute
+  SkillsBySlugSlugViewRoute: typeof SkillsBySlugSlugViewRoute
+  WorkflowsBySlugSlugViewRoute: typeof WorkflowsBySlugSlugViewRoute
   BlogAdminPostsIndexRoute: typeof BlogAdminPostsIndexRoute
   BlogAdminPostsIdEditRoute: typeof BlogAdminPostsIdEditRoute
 }
@@ -1205,6 +1258,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BlogAdminPostsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/prompt-kits/by-slug/$slug/view': {
+      id: '/prompt-kits/by-slug/$slug/view'
+      path: '/prompt-kits/by-slug/$slug/view'
+      fullPath: '/prompt-kits/by-slug/$slug/view'
+      preLoaderRoute: typeof PromptKitsBySlugSlugViewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prompts/by-slug/$slug/view': {
+      id: '/prompts/by-slug/$slug/view'
+      path: '/prompts/by-slug/$slug/view'
+      fullPath: '/prompts/by-slug/$slug/view'
+      preLoaderRoute: typeof PromptsBySlugSlugViewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/skills/by-slug/$slug/view': {
+      id: '/skills/by-slug/$slug/view'
+      path: '/skills/by-slug/$slug/view'
+      fullPath: '/skills/by-slug/$slug/view'
+      preLoaderRoute: typeof SkillsBySlugSlugViewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workflows/by-slug/$slug/view': {
+      id: '/workflows/by-slug/$slug/view'
+      path: '/workflows/by-slug/$slug/view'
+      fullPath: '/workflows/by-slug/$slug/view'
+      preLoaderRoute: typeof WorkflowsBySlugSlugViewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/blog/admin/posts/$id/edit': {
       id: '/blog/admin/posts/$id/edit'
       path: '/blog/admin/posts/$id/edit'
@@ -1273,6 +1354,10 @@ const rootRouteChildren: RootRouteChildren = {
   UUsernameIndexRoute: UUsernameIndexRoute,
   WorkflowsSlugIndexRoute: WorkflowsSlugIndexRoute,
   BlogAdminPostsNewRoute: BlogAdminPostsNewRoute,
+  PromptKitsBySlugSlugViewRoute: PromptKitsBySlugSlugViewRoute,
+  PromptsBySlugSlugViewRoute: PromptsBySlugSlugViewRoute,
+  SkillsBySlugSlugViewRoute: SkillsBySlugSlugViewRoute,
+  WorkflowsBySlugSlugViewRoute: WorkflowsBySlugSlugViewRoute,
   BlogAdminPostsIndexRoute: BlogAdminPostsIndexRoute,
   BlogAdminPostsIdEditRoute: BlogAdminPostsIdEditRoute,
 }

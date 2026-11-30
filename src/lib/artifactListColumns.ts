@@ -1,3 +1,5 @@
+import { isUuid } from "./uuidRoute.ts";
+
 /**
  * The columns an artifact list or detail page asks for, and the author
  * embedded with them.
@@ -74,6 +76,46 @@ export const ARTIFACT_DETAIL_ROUTE = {
   workflows: "/workflows/$slug",
   prompt_kits: "/prompt-kits/$slug",
 } as const satisfies Record<ArtifactListTable, string>;
+
+// The extra segment keeps these routes disjoint from /<kind>/<slug>/edit.
+const ARTIFACT_SLUG_ONLY_ROUTE = {
+  prompts: "/prompts/by-slug/$slug/view",
+  skills: "/skills/by-slug/$slug/view",
+  workflows: "/workflows/by-slug/$slug/view",
+  prompt_kits: "/prompt-kits/by-slug/$slug/view",
+} as const satisfies Record<ArtifactListTable, string>;
+
+/** Creation routes and legacy ID addresses keep their existing meanings. */
+export function artifactSlugRoute(table: ArtifactListTable, slug: string) {
+  // Static TanStack routes are case-insensitive by default.
+  const word = slug.toLowerCase();
+  if (
+    isUuid(slug) ||
+    word === "new" ||
+    (table === "prompts" && word === "wizard")
+  ) {
+    return ARTIFACT_SLUG_ONLY_ROUTE[table];
+  }
+  return ARTIFACT_DETAIL_ROUTE[table];
+}
+
+export function artifactDetailLocation(
+  table: ArtifactListTable,
+  { slug, id }: { slug?: string | null; id: string },
+) {
+  return {
+    to: slug ? artifactSlugRoute(table, slug) : ARTIFACT_DETAIL_ROUTE[table],
+    params: { slug: slug || id },
+  };
+}
+
+export function artifactDetailPath(
+  table: ArtifactListTable,
+  row: { slug: string | null; id: string },
+) {
+  const { to, params } = artifactDetailLocation(table, row);
+  return to.replace("$slug", encodeURIComponent(params.slug));
+}
 
 /**
  * A detail page reads every column a list does: the server loader writes

@@ -1,5 +1,10 @@
 import { useCallback, useEffect } from "react";
-import { isNotFound, useMatch, useRouter } from "@tanstack/react-router";
+import {
+  isNotFound,
+  useLocation,
+  useMatch,
+  useRouter,
+} from "@tanstack/react-router";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -84,6 +89,24 @@ export function useSignedInRetry(routeId: string, slug: string): boolean {
 
   if (!key) return false;
   return !askedWithSession.has(key);
+}
+
+/**
+ * During a navigation React can keep the previous match mounted while the
+ * router has already changed the URL. Hide its detail content until the
+ * match represents the current address.
+ */
+export function useDetailAddressMatches(
+  routeId: string,
+  slug: string,
+): boolean {
+  const router = useRouter();
+  return useLocation({
+    select: ({ pathname }) => {
+      const { foundRoute, routeParams } = router.getMatchedRoutes(pathname);
+      return foundRoute?.id === routeId && routeParams.slug === slug;
+    },
+  });
 }
 
 /**
