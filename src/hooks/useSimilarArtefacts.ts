@@ -1,52 +1,37 @@
+import type { Database } from "@/integrations/supabase/types";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
 export type SimilarArtefactType =
   "prompt" | "skill" | "workflow" | "prompt-kit";
 
-export interface SimilarPrompt {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  rating_avg: number;
-  rating_count: number;
-  copies_count: number;
-  author_id: string | null;
-  team_id: string | null;
-  tags: string[];
-  similarity: number;
-}
+type RpcRows = Database["public"]["Functions"];
 
-export interface SimilarSkill {
-  id: string;
-  title: string;
-  description: string | null;
-  author_id: string | null;
-  team_id: string | null;
-  tags: string[];
-  similarity: number;
-}
+type SimilarRpc =
+  | "get_similar_prompts"
+  | "get_similar_skills"
+  | "get_similar_workflows"
+  | "get_similar_prompt_kits";
 
-export interface SimilarWorkflow {
-  id: string;
-  title: string;
-  description: string | null;
+// The generated schema may lag the migration and cannot express nullable
+// columns in TABLE returns. The similarity RPCs return the stored slug as-is.
+type SimilarRow<Rpc extends SimilarRpc> = Omit<
+  RpcRows[Rpc]["Returns"][number],
+  "slug" | "author_id" | "team_id" | "description"
+> & {
+  slug: string | null;
   author_id: string | null;
   team_id: string | null;
-  tags: string[];
-  similarity: number;
-}
+  description: string | null;
+};
 
-export interface SimilarPromptKit {
-  id: string;
-  title: string;
-  description: string | null;
-  author_id: string | null;
-  team_id: string | null;
-  tags: string[];
-  similarity: number;
-}
+export type SimilarPrompt = SimilarRow<"get_similar_prompts">;
+export type SimilarSkill = SimilarRow<"get_similar_skills">;
+export type SimilarWorkflow = SimilarRow<"get_similar_workflows">;
+export type SimilarPromptKit = SimilarRow<"get_similar_prompt_kits">;
+
+export type SimilarItem =
+  SimilarPrompt | SimilarSkill | SimilarWorkflow | SimilarPromptKit;
 
 export function useSimilarPrompts(promptId: string | undefined, limit = 6) {
   const [items, setItems] = useState<SimilarPrompt[]>([]);
@@ -65,10 +50,12 @@ export function useSimilarPrompts(promptId: string | undefined, limit = 6) {
     async function fetchSimilar() {
       setLoading(true);
       try {
-        const { data, error } = await supabase.rpc("get_similar_prompts", {
-          target_id: targetId,
-          match_limit: limit,
-        });
+        const { data, error } = await supabase
+          .rpc("get_similar_prompts", {
+            target_id: targetId,
+            match_limit: limit,
+          })
+          .overrideTypes<SimilarPrompt[], { merge: false }>();
 
         if (error) {
           console.error("Error fetching similar prompts:", error);
@@ -107,10 +94,12 @@ export function useSimilarSkills(skillId: string | undefined, limit = 6) {
     async function fetchSimilar() {
       setLoading(true);
       try {
-        const { data, error } = await supabase.rpc("get_similar_skills", {
-          target_id: targetId,
-          match_limit: limit,
-        });
+        const { data, error } = await supabase
+          .rpc("get_similar_skills", {
+            target_id: targetId,
+            match_limit: limit,
+          })
+          .overrideTypes<SimilarSkill[], { merge: false }>();
 
         if (error) {
           console.error("Error fetching similar skills:", error);
@@ -149,10 +138,12 @@ export function useSimilarWorkflows(workflowId: string | undefined, limit = 6) {
     async function fetchSimilar() {
       setLoading(true);
       try {
-        const { data, error } = await supabase.rpc("get_similar_workflows", {
-          target_id: targetId,
-          match_limit: limit,
-        });
+        const { data, error } = await supabase
+          .rpc("get_similar_workflows", {
+            target_id: targetId,
+            match_limit: limit,
+          })
+          .overrideTypes<SimilarWorkflow[], { merge: false }>();
 
         if (error) {
           console.error("Error fetching similar workflows:", error);
@@ -191,10 +182,12 @@ export function useSimilarPromptKits(kitId: string | undefined, limit = 6) {
     async function fetchSimilar() {
       setLoading(true);
       try {
-        const { data, error } = await supabase.rpc("get_similar_prompt_kits", {
-          target_id: targetId,
-          match_limit: limit,
-        });
+        const { data, error } = await supabase
+          .rpc("get_similar_prompt_kits", {
+            target_id: targetId,
+            match_limit: limit,
+          })
+          .overrideTypes<SimilarPromptKit[], { merge: false }>();
 
         if (error) {
           console.error("Error fetching similar prompt kits:", error);
