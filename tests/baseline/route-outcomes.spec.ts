@@ -85,6 +85,9 @@ for (const [path, table, heading] of [
   });
 }
 
+const root = entries.find(({ url }) => url === "/");
+if (!root) throw new Error("Missing ordinary root capture");
+
 for (const status of [404, 503]) {
   test(`ordinary capture rejects a visible HTTP ${status} page`, async ({
     page,
@@ -97,15 +100,39 @@ for (const status of [404, 503]) {
       }),
     );
     await expect(
-      openBaselineRoute(page, "/", { kind: "capture", status: 200 }),
+      openBaselineRoute(page, root.url, root.expected),
     ).rejects.toThrow("navigation status");
   });
 }
 
 test("ordinary capture requires a navigation response", async ({ page }) => {
   await expect(
-    openBaselineRoute(page, "about:blank", { kind: "capture", status: 200 }),
+    openBaselineRoute(page, "about:blank", root.expected),
   ).rejects.toThrow("navigation status");
+});
+
+test("the catch-all rejects a visible missing page served with HTTP 200", async ({
+  page,
+}) => {
+  const missing = entries.find(({ route }) => route === "*");
+  if (!missing) throw new Error("Missing catch-all case");
+  await page.route(`**${missing.url}`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<h1>Page not found</h1>",
+    }),
+  );
+  await expect(
+    openBaselineRoute(page, missing.url, missing.expected),
+  ).rejects.toThrow("navigation status");
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Page not found",
+      exact: true,
+    }),
+  ).toBeVisible();
 });
 
 test("the historical tokens capture expects HTTP 404", async ({ page }) => {

@@ -92,9 +92,11 @@ git -C "$route_tree" restore -- migration/routes.json migration/routes.txt
 git worktree remove "$route_tree"
 ```
 
-Build against the [isolated test copy](../harness/test-copy/README.md) before
-running either capture. Apply the copy's exports in the build shell so inherited
-Vite settings cannot select a different data source.
+Run both captures in a fresh, dedicated checkout of the revision under review
+with dependencies installed via `bun install --frozen-lockfile`. Use that checkout
+exclusively for this procedure so startup and teardown operate only on its own
+[isolated test copy](../harness/test-copy/README.md). Apply the copy's exports in
+the build shell so inherited Vite settings cannot select a different data source.
 
 ```bash
 (
@@ -109,11 +111,13 @@ Worker and requires loopback port 4173 to be free. Both commands clear any inher
 `SHOT_BASE_URL`. Keep the copy up during capture and run `harness/test-copy.sh down`
 afterward, including after a failed build or capture.
 
-Capture the screenshots and compare them with the historical set.
+Capture the screenshots in a fresh output directory and compare them with the
+historical set after Playwright succeeds.
 
 ```bash
-env -u SHOT_BASE_URL SHOT_DIR=after-migration npx playwright test --config=playwright.baseline.config.ts screenshots
-node migration/compare-shots.mjs baseline-v2 after-migration
+shot_dir=$(mktemp -d) &&
+env -u SHOT_BASE_URL SHOT_DIR="$shot_dir" npx playwright test --config=playwright.baseline.config.ts screenshots &&
+node migration/compare-shots.mjs baseline-v2 "$shot_dir"
 ```
 
 Expect six additional filenames and zero removals. Both viewports now include
@@ -128,7 +132,7 @@ every case. A worker that captures a proper subset or records a failure leaves
 both files in place.
 
 ```bash
-env -u SHOT_BASE_URL npx playwright test --config=playwright.baseline.config.ts seo-inventory --workers=1
+env -u SHOT_BASE_URL npx playwright test --config=playwright.baseline.config.ts seo-inventory --workers=1 &&
 git diff -- migration/seo-inventory.json migration/seo-inventory.md
 ```
 

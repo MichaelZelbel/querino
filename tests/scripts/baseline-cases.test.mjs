@@ -19,7 +19,14 @@ function readMigration(file) {
 }
 
 test("the committed inventory conforms to the baseline contract", () => {
-  validateBaselineCases(readMigration("screenshot-urls.json"));
+  const inventory = validateBaselineCases(
+    readMigration("screenshot-urls.json"),
+  );
+  for (const { url, expected } of inventory) {
+    if (expected.kind === "capture" && url !== "/__tokens") {
+      assert.equal(expected.status, 200, url);
+    }
+  }
 });
 
 test("every required case and its outcome must be present", () => {
