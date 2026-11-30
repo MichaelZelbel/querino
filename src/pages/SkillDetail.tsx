@@ -262,7 +262,12 @@ export default function SkillDetail({ skill }: { skill: SkillWithAuthor }) {
 
               {canEdit && (
                 <Link to={`/skills/${skill.slug}/edit`}>
-                  <Button size="lg" variant="outline" className="gap-2">
+                  <Button
+                    data-author-edit=""
+                    size="lg"
+                    variant="outline"
+                    className="gap-2"
+                  >
                     <Pencil className="h-4 w-4" />
                     Edit Skill
                   </Button>

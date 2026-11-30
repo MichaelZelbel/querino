@@ -25,13 +25,20 @@
 // The pages default to the test copy's seeded items; override with PAGES
 // (comma-separated paths). With --shots <dir> it also saves one screenshot per
 // page at 375 px, light mode: at the top of the page and one screen down.
+// If the initial tab wait fails, logs the browser state and attempts a screenshot
+// in --shots or, if omitted, a unique temporary directory. Prints the path or
+// capture error before the case's FAIL line.
 //
 // Exits 1 and prints one line per overlap, or when a page shows no tab at all
 // (a check that finds no tab has measured nothing).
 
 import { chromium } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { clearTimeout, setImmediate, setTimeout } from "node:timers";
+import { format } from "node:util";
 
 const args = process.argv.slice(2);
 const shotsAt = args.indexOf("--shots");
@@ -74,6 +81,8 @@ const PAGES = (
 const WIDTHS = [375, 414];
 const THEMES = ["light", "dark"];
 const HEIGHT = 800;
+const TAB_SELECTOR = '[aria-label="Open AI Insights"]';
+const DIAGNOSTIC_TIMEOUT = 5_000;
 
 // supabase-js keeps the session under sb-<first host label>-auth-token.
 const storageKey = `sb-${new URL(apiUrl).hostname.split(".")[0]}-auth-token`;
@@ -91,6 +100,74 @@ async function signIn() {
     ...s,
     expires_at: s.expires_at ?? Math.floor(Date.now() / 1000) + s.expires_in,
   };
+}
+
+async function tabWaitState(page, tab, visibleTab) {
+  const edit = page.locator("main a[href]:visible").filter({
+    has: page.locator("[data-author-edit]:visible"),
+  });
+  const snapshot = Promise.all([
+    page.locator("main h1").allTextContents(),
+    edit.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+    tab.count(),
+    visibleTab.count(),
+  ]).then(([headings, authorEditLinks, tabCount, visibleTabCount]) => ({
+    headings,
+    authorEditLinks,
+    tabCount,
+    visibleTabCount,
+  }));
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(new Error(`snapshot timed out after ${DIAGNOSTIC_TIMEOUT}ms`)),
+      DIAGNOSTIC_TIMEOUT,
+    );
+  });
+  try {
+    return await Promise.race([snapshot, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function tabWaitScreenshot(page, caseName) {
+  const image = await page.screenshot({
+    type: "png",
+    timeout: DIAGNOSTIC_TIMEOUT,
+  });
+  if (shotDir != null) await mkdir(shotDir, { recursive: true });
+  const dir = await mkdtemp(
+    resolve(shotDir ?? tmpdir(), `missing-tab-${caseName}-`),
+  );
+  const path = join(dir, "screenshot.png");
+  try {
+    await writeFile(path, image, { flag: "wx" });
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+  return path;
+}
+
+function writeRecord(stream, record) {
+  return new Promise((resolve, reject) => {
+    const ignoreErrorEvent = () => {};
+    stream.on("error", ignoreErrorEvent);
+    stream.write(record + "\n", (error) => {
+      if (error) {
+        // Writable can emit the same error after invoking the write callback.
+        setImmediate(() => {
+          stream.off("error", ignoreErrorEvent);
+          reject(error);
+        });
+      } else {
+        stream.off("error", ignoreErrorEvent);
+        resolve();
+      }
+    });
+  });
 }
 
 // Runs in the page: the tab's box and every readable or clickable box it overlaps.
@@ -315,6 +392,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
 const failures = [];
+let waitFailures = 0;
 let measured = 0;
 
 try {
@@ -336,85 +414,132 @@ try {
         [storageKey, JSON.stringify(session), theme],
       );
       const page = await context.newPage();
-      for (const path of PAGES) {
-        await page.goto(origin + path, { waitUntil: "networkidle" });
-        await page.locator("main h1").first().waitFor({ timeout: 20_000 });
-        const tabLocator = page.locator(
-          '[aria-label="Open AI Insights"]:visible',
-        );
-        try {
-          await tabLocator.first().waitFor({ timeout: 15_000 });
-        } catch {
-          failures.push(
-            `${path} ${width}px ${theme}: no AI Insights tab shown (signed in?)`,
-          );
-          continue;
-        }
-        if (shotDir && width === 375 && theme === "light") {
-          mkdirSync(shotDir, { recursive: true });
-          const name = path.split("/")[1].replace(/s$/, "");
-          await page.screenshot({ path: join(shotDir, `${name}-375.png`) });
-          await page.evaluate((y) => window.scrollTo(0, y), HEIGHT);
-          await page.evaluate(
-            () =>
-              new Promise((r) =>
-                requestAnimationFrame(() => requestAnimationFrame(r)),
-              ),
-          );
-          await page.screenshot({
-            path: join(shotDir, `${name}-375-scrolled.png`),
+      for (const [index, path] of PAGES.entries()) {
+        const browserErrors = [];
+        const failedRequests = [];
+        const onPageError = (error) => browserErrors.push(String(error));
+        const onConsole = (message) => {
+          if (message.type() === "error") browserErrors.push(message.text());
+        };
+        const onRequestFailed = (request) => {
+          failedRequests.push({
+            method: request.method(),
+            url: request.url(),
+            error: request.failure()?.errorText,
           });
-          await page.evaluate(() => window.scrollTo(0, 0));
-        }
-        for (const state of ["as opened", "after open and close"]) {
-          if (state === "after open and close") {
-            await page.evaluate(() => window.scrollTo(0, 0));
-            await tabLocator.first().click();
-            await page
-              .locator('[aria-label="Close insights"]:visible')
-              .first()
-              .click();
-            await tabLocator.first().waitFor({ timeout: 5_000 });
+        };
+        page.on("pageerror", onPageError);
+        page.on("console", onConsole);
+        page.on("requestfailed", onRequestFailed);
+        try {
+          await page.goto(origin + path, { waitUntil: "networkidle" });
+          await page.locator("main h1").first().waitFor({ timeout: 20_000 });
+          const tab = page.locator(TAB_SELECTOR);
+          const tabLocator = page.locator(`${TAB_SELECTOR}:visible`);
+          try {
+            await tabLocator.first().waitFor({ timeout: 15_000 });
+          } catch (error) {
+            const where = `${path} ${width}px ${theme}`;
+            waitFailures++;
+            const [state, screenshot] = await Promise.allSettled([
+              tabWaitState(page, tab, tabLocator),
+              tabWaitScreenshot(page, `${width}-${theme}-${index + 1}`),
+            ]);
+            const record = [
+              format("Initial tab wait rejected for %s %O", where, error),
+              format(
+                "Page state",
+                state.status === "fulfilled"
+                  ? JSON.stringify(state.value)
+                  : `unavailable (${state.reason})`,
+              ),
+              format(
+                "Failure screenshot",
+                screenshot.status === "fulfilled"
+                  ? screenshot.value
+                  : screenshot.reason,
+              ),
+              `Browser errors ${JSON.stringify(browserErrors)}`,
+              `Network request failures ${JSON.stringify(failedRequests)}`,
+              `FAIL ${where}: no AI Insights tab shown (signed in?)`,
+            ].join("\n");
+            try {
+              await writeRecord(process.stderr, record);
+            } catch {
+              await writeRecord(process.stdout, record);
+            }
+            continue;
           }
-          {
-            const { column, hits } = await page.evaluate(measureColumn);
-            measured++;
-            const where = `${path} ${width}px ${theme} ${state} column`;
-            if (!column)
-              failures.push(`${where}: the tab has no column of its own`);
-            for (const h of hits)
-              failures.push(
-                `${where} ${column}: reaches into the tab's column: ${h}`,
-              );
-          }
-          const total = await page.evaluate(
-            () => document.documentElement.scrollHeight,
-          );
-          const positions = [];
-          for (let y = 0; y < total - HEIGHT; y += HEIGHT / 2)
-            positions.push(y);
-          positions.push(Math.max(0, total - HEIGHT));
-          for (const y of positions) {
-            await page.evaluate((y) => window.scrollTo(0, y), y);
+          if (shotDir && width === 375 && theme === "light") {
+            mkdirSync(shotDir, { recursive: true });
+            const name = path.split("/")[1].replace(/s$/, "");
+            await page.screenshot({ path: join(shotDir, `${name}-375.png`) });
+            await page.evaluate((y) => window.scrollTo(0, y), HEIGHT);
             await page.evaluate(
               () =>
                 new Promise((r) =>
                   requestAnimationFrame(() => requestAnimationFrame(r)),
                 ),
             );
-            const { tab, hits } = await page.evaluate(measure);
-            measured++;
-            const where = `${path} ${width}px ${theme} ${state} scrollY=${y}`;
-            if (!tab) {
-              failures.push(`${where}: no AI Insights tab shown`);
-              continue;
-            }
-            for (const h of hits)
-              failures.push(`${where}: tab ${tab} covers ${h}`);
+            await page.screenshot({
+              path: join(shotDir, `${name}-375-scrolled.png`),
+            });
+            await page.evaluate(() => window.scrollTo(0, 0));
           }
-          console.log(
-            `checked ${path} ${width}px ${theme} ${state}: ${positions.length} scroll positions`,
-          );
+          for (const state of ["as opened", "after open and close"]) {
+            if (state === "after open and close") {
+              await page.evaluate(() => window.scrollTo(0, 0));
+              await tabLocator.first().click();
+              await page
+                .locator('[aria-label="Close insights"]:visible')
+                .first()
+                .click();
+              await tabLocator.first().waitFor({ timeout: 5_000 });
+            }
+            {
+              const { column, hits } = await page.evaluate(measureColumn);
+              measured++;
+              const where = `${path} ${width}px ${theme} ${state} column`;
+              if (!column)
+                failures.push(`${where}: the tab has no column of its own`);
+              for (const h of hits)
+                failures.push(
+                  `${where} ${column}: reaches into the tab's column: ${h}`,
+                );
+            }
+            const total = await page.evaluate(
+              () => document.documentElement.scrollHeight,
+            );
+            const positions = [];
+            for (let y = 0; y < total - HEIGHT; y += HEIGHT / 2)
+              positions.push(y);
+            positions.push(Math.max(0, total - HEIGHT));
+            for (const y of positions) {
+              await page.evaluate((y) => window.scrollTo(0, y), y);
+              await page.evaluate(
+                () =>
+                  new Promise((r) =>
+                    requestAnimationFrame(() => requestAnimationFrame(r)),
+                  ),
+              );
+              const { tab, hits } = await page.evaluate(measure);
+              measured++;
+              const where = `${path} ${width}px ${theme} ${state} scrollY=${y}`;
+              if (!tab) {
+                failures.push(`${where}: no AI Insights tab shown`);
+                continue;
+              }
+              for (const h of hits)
+                failures.push(`${where}: tab ${tab} covers ${h}`);
+            }
+            console.log(
+              `checked ${path} ${width}px ${theme} ${state}: ${positions.length} scroll positions`,
+            );
+          }
+        } finally {
+          page.off("pageerror", onPageError);
+          page.off("console", onConsole);
+          page.off("requestfailed", onRequestFailed);
         }
       }
       await context.close();
@@ -424,11 +549,14 @@ try {
   await browser.close();
 }
 
-if (failures.length) {
+if (failures.length || waitFailures) {
   for (const f of failures) console.log(`FAIL ${f}`);
-  console.log(`${failures.length} overlap(s) in ${measured} measurements`);
-  process.exit(1);
+  console.log(
+    `${failures.length + waitFailures} overlap(s) in ${measured} measurements`,
+  );
+  process.exitCode = 1;
+} else {
+  console.log(
+    `ok: the AI Insights tab covers nothing in ${measured} measurements`,
+  );
 }
-console.log(
-  `ok: the AI Insights tab covers nothing in ${measured} measurements`,
-);
