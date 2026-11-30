@@ -244,8 +244,8 @@ reference set. That is a design decision, so it was not made here.
 
 ## 5 — the five session behaviours
 
-`migration/session-contract-check.mjs` automates them so they can be re-run rather than
-remembered. **5 of 5 hold.**
+`migration/session-contract-check.mjs` automates the five behaviours below. The original
+migration run reported **5 of 5**. Use the isolated-copy procedure below for a fresh result.
 
 - the session survives a reload
 - the workspace selection outlives navigation
@@ -253,15 +253,61 @@ remembered. **5 of 5 hold.**
 - the OAuth redirect key is reachable on the auth page
 - a signed-in visitor sees the author byline
 
-Two came back red at first and both were the probe, not the app. `/prompts/new` has no
-unsaved-changes guard at all: only `EditProfile`, `LibraryPromptEdit` and `PromptKitEdit`
-use the hook. And `WorkspaceProvider` only writes its key when someone actively switches
-workspace, so an untouched session having no key is correct. Its "reset to personal when
-the user logs out" effect is byte-identical to the pre-migration one, so a hard reload
-clearing the key is a pre-existing quirk, not something the migration did.
+Use Node.js 22.12 or later for the production preview procedure and the verifier's
+browser tests. From the repository root, with dependencies and
+Playwright Chromium installed (`npx playwright install chromium`), start the
+copy, load its exports, add the synthetic row for the original
+`/prompts/folder-to-memory` sample, and build:
 
-Not automated, and honestly so: the OAuth round trip leaves the origin, and switching to
-a real team needs an account that has one.
+```bash
+harness/test-copy.sh up >/dev/null &&
+  copy_exports="$(harness/test-copy.sh env)" &&
+  eval "$copy_exports" &&
+  docker exec -i "supabase_db_${QUERINO_TEST_COPY_PROJECT_ID:?}" \
+    psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+    -v author_id="${QUERINO_TEST_COPY_AUTHOR_ID:?}" \
+    < migration/session-contract-fixture.sql &&
+  npm run build
+```
+
+Continue after the build succeeds. Choose a free port for `PORT` and run the
+preview in a dedicated terminal or as a managed process:
+
+```bash
+npm run preview -- --port "$PORT"
+```
+
+Wait for HTTP 200 from `http://127.0.0.1:$PORT/`. Run the verifier with the same
+copy exports and port. If using a new shell, load the exports again as shown here:
+
+```bash
+copy_exports="$(harness/test-copy.sh env)" &&
+  eval "$copy_exports" &&
+  SHOT_BASE_URL="http://127.0.0.1:$PORT" node migration/session-contract-check.mjs
+```
+
+The verifier checks the served preview's Supabase configuration before signing in
+as the seeded Reader. Browser requests stay on the selected preview and test-copy
+API origins. The verifier blocks redirects and reports blocked application requests.
+Once setup succeeds, the five original checks run in a single signed-in browser
+context. The session is seeded once so reloads exercise the browser's storage.
+The verifier exits nonzero if a check or runtime guard fails.
+After success or failure, stop the preview you started and run
+`harness/test-copy.sh down`.
+
+The original observations are the Settings path before and after reload, the
+Personal workspace storage value after Library → Discover → Library, the
+Edit Profile path or visible dialog after attempting to leave an unsaved edit,
+storage API availability after the signed-in visit to `/auth?redirect=/settings`,
+and the Author byline on a direct visit to `/prompts/folder-to-memory`.
+The provider round trip and switching to a real team remain outside this check.
+
+The input refusal tests run in `npm run test:scripts` without Chromium. Run the
+browser regression tests separately with Chromium installed:
+
+```bash
+node --test tests/scripts/session-contract-browser.test.mjs
+```
 
 ## Found on the way: the repo's own lint gate is broken
 
