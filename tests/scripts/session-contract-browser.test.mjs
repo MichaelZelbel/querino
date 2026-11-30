@@ -345,7 +345,7 @@ for (const [settingsFault, diagnostic] of [
 
 function assertNavigationFailure(run, route, authOutcome, refusals = 0) {
   const failure = run.stderr.match(
-    /^(WebSocket callback: [^\r\n]+)\r?\npage\.goto: [^\r\n]+ at (\S+)\r?$/m,
+    /^(WebSocket callback: [^\r\n]+)\r?\npage\.goto: net::[A-Z_]+ at (\S+)\r?$/m,
   );
   assert.ok(failure, run.stderr);
   const [, diagnostics, failedUrl] = failure;
