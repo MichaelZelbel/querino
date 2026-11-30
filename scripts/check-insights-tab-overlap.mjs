@@ -25,13 +25,16 @@
 // The pages default to the test copy's seeded items; override with PAGES
 // (comma-separated paths). With --shots <dir> it also saves one screenshot per
 // page at 375 px, light mode: at the top of the page and one screen down.
+// An initial tab wait failure saves a screenshot in --shots or a temporary
+// directory and logs the browser state.
 //
 // Exits 1 and prints one line per overlap, or when a page shows no tab at all
 // (a check that finds no tab has measured nothing).
 
 import { chromium } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const shotsAt = args.indexOf("--shots");
@@ -74,6 +77,7 @@ const PAGES = (
 const WIDTHS = [375, 414];
 const THEMES = ["light", "dark"];
 const HEIGHT = 800;
+const TAB_SELECTOR = '[aria-label="Open AI Insights"]';
 
 // supabase-js keeps the session under sb-<first host label>-auth-token.
 const storageKey = `sb-${new URL(apiUrl).hostname.split(".")[0]}-auth-token`;
@@ -91,6 +95,28 @@ async function signIn() {
     ...s,
     expires_at: s.expires_at ?? Math.floor(Date.now() / 1000) + s.expires_in,
   };
+}
+
+async function tabWaitState(page, tab, visibleTab) {
+  const edit = page.locator('main a[href$="/edit"]:visible');
+  const [headings, authorEditLinks, tabCount, visibleTabCount] =
+    await Promise.all([
+      page.locator("main h1").allTextContents(),
+      edit.evaluateAll((links) =>
+        links.map((link) => link.getAttribute("href")),
+      ),
+      tab.count(),
+      visibleTab.count(),
+    ]);
+  return { headings, authorEditLinks, tabCount, visibleTabCount };
+}
+
+async function tabWaitScreenshot(page, caseName) {
+  const dir = shotDir ?? mkdtempSync(join(tmpdir(), "insights-tab-"));
+  mkdirSync(dir, { recursive: true });
+  const path = resolve(dir, `missing-tab-${caseName}.png`);
+  await page.screenshot({ path, timeout: 5_000 });
+  return path;
 }
 
 // Runs in the page: the tab's box and every readable or clickable box it overlaps.
@@ -336,17 +362,49 @@ try {
         [storageKey, JSON.stringify(session), theme],
       );
       const page = await context.newPage();
-      for (const path of PAGES) {
+      const browserErrors = [];
+      const failedRequests = [];
+      page.on("pageerror", (error) => browserErrors.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") browserErrors.push(message.text());
+      });
+      page.on("requestfailed", (request) => {
+        failedRequests.push({
+          method: request.method(),
+          url: request.url(),
+          error: request.failure()?.errorText,
+        });
+      });
+      for (const [index, path] of PAGES.entries()) {
+        browserErrors.length = 0;
+        failedRequests.length = 0;
         await page.goto(origin + path, { waitUntil: "networkidle" });
         await page.locator("main h1").first().waitFor({ timeout: 20_000 });
-        const tabLocator = page.locator(
-          '[aria-label="Open AI Insights"]:visible',
-        );
+        const tab = page.locator(TAB_SELECTOR);
+        const tabLocator = page.locator(`${TAB_SELECTOR}:visible`);
         try {
           await tabLocator.first().waitFor({ timeout: 15_000 });
-        } catch {
-          failures.push(
-            `${path} ${width}px ${theme}: no AI Insights tab shown (signed in?)`,
+        } catch (error) {
+          const where = `${path} ${width}px ${theme}`;
+          failures.push(`${where}: no AI Insights tab shown (signed in?)`);
+          console.error(`Initial tab wait rejected for ${where}`, error);
+          console.error("Browser errors", JSON.stringify(browserErrors));
+          console.error("Failed requests", JSON.stringify(failedRequests));
+          const [state, screenshot] = await Promise.allSettled([
+            tabWaitState(page, tab, tabLocator),
+            tabWaitScreenshot(page, `${width}-${theme}-${index + 1}`),
+          ]);
+          console.error(
+            "Page state",
+            state.status === "fulfilled"
+              ? JSON.stringify(state.value)
+              : state.reason,
+          );
+          console.error(
+            "Failure screenshot",
+            screenshot.status === "fulfilled"
+              ? screenshot.value
+              : screenshot.reason,
           );
           continue;
         }
