@@ -16,8 +16,11 @@ const tokenPair = {
   refresh_token: "synthetic-refresh-token",
 };
 const reader = { id: "reader-id", email };
+const sdkManifest = new URL(
+  import.meta.resolve("@supabase/supabase-js/package.json"),
+);
 const sdk = readFileSync(
-  new URL(import.meta.resolve("@supabase/supabase-js/dist/umd/supabase.js")),
+  new URL(JSON.parse(readFileSync(sdkManifest, "utf8")).unpkg, sdkManifest),
 );
 const promptPath = "/prompts/summarise-a-meeting-transcript";
 
@@ -133,6 +136,8 @@ async function runBrowser(t, scenario = {}) {
       const workspaceKey = ${JSON.stringify(sessionStorageKeys.WORKSPACE_STORAGE_KEY)};
       const loseWorkspace = ${Boolean(scenario.loseWorkspace)};
       const confirmClean = ${Boolean(scenario.confirmClean)};
+      const cleanEditFault = ${JSON.stringify(scenario.cleanEditFault ?? "")};
+      const savedName = "Reader";
       const hardReturn = ${Boolean(scenario.hardReturn)};
       const main = document.querySelector("main");
 
@@ -140,7 +145,9 @@ async function runBrowser(t, scenario = {}) {
         main.innerHTML = "";
         if (reader && !(broken && path === prompt)) main.innerHTML = '<button aria-label="Account menu">Account</button>';
         if (path === "/settings" && reader) main.innerHTML += "<p>" + reader + "</p>";
-        if (path === "/profile/edit") main.innerHTML += '<input placeholder="Your Name">';
+        if (path === "/profile/edit") {
+          main.innerHTML += '<input placeholder="Your Name" value="' + savedName + '"><span hidden>Unsaved changes</span>';
+        }
         if (path === "/auth") main.innerHTML += '<button role="tab">Sign In</button>';
         if (path !== "/auth") main.innerHTML += '<a href="/discover">Discover</a><a href="/library">Library</a>';
         if (workspaceHop && path === workspaceError) {
@@ -160,6 +167,10 @@ async function runBrowser(t, scenario = {}) {
         }
       }
 
+      main.addEventListener("input", ({ target }) => {
+        target.nextElementSibling.hidden = target.value === savedName;
+      });
+
       document.addEventListener("click", event => {
         const link = event.target.closest("a");
         if (link) {
@@ -168,9 +179,18 @@ async function runBrowser(t, scenario = {}) {
           if (hardReturn && from === "/discover" && destination === "/library") return;
           event.preventDefault();
           if (broken && ["/library", "/profile/edit"].includes(location.pathname)) return;
-          if (location.pathname === "/profile/edit" &&
-              (confirmClean || document.querySelector("input").value) &&
-              !confirm("Discard the draft?")) return;
+          if (from === "/profile/edit") {
+            const dirty = document.querySelector("input").value !== savedName;
+            if ((dirty || confirmClean) && !confirm("Discard the draft?")) return;
+            if (!dirty && destination === "/discover") {
+              if (cleanEditFault === "inert") return;
+              if (cleanEditFault === "route error") {
+                history.pushState(null, "", link.href);
+                main.innerHTML = "<h1>Something went wrong</h1>";
+                return;
+              }
+            }
+          }
           if (loseWorkspace && from === "/discover" && destination === "/library") {
             localStorage.removeItem(workspaceKey);
           }
@@ -231,11 +251,23 @@ async function runBrowser(t, scenario = {}) {
       chromium.launch = async (...args) => {
         const browser = await launch(...args);
         const newContext = browser.newContext.bind(browser);
-        let injected = false;
+        const fault = ${JSON.stringify(scenario.closeFault)};
+        let faultedContext;
         browser.newContext = async options => {
+          if (faultedContext) {
+            console.error("Active pages at handoff: " + faultedContext.pages().length);
+          }
           const context = await newContext(options);
-          if (options.storageState && !injected) {
-            injected = true;
+          if (!faultedContext && (fault === "preflight" || options.storageState)) {
+            faultedContext = context;
+            if (fault === "page") {
+              const newPage = context.newPage.bind(context);
+              context.newPage = async () => {
+                const page = await newPage();
+                page.close = async () => { throw new Error("Synthetic page close failure"); };
+                return page;
+              };
+            }
             const dispose = context.request.dispose.bind(context.request);
             context.request.dispose = async (...args) => {
               await dispose(...args);
@@ -280,6 +312,24 @@ test("rejects a served stale anon key before a password POST", async (t) => {
   assert.match(run.stderr, /Preview configuration does not match/);
   assert.equal(run.tokenPosts, 0);
 });
+
+for (const staleKey of [false, true]) {
+  test(`refuses sign-in after preview teardown fails (stale key: ${staleKey})`, async (t) => {
+    const run = await runBrowser(t, { staleKey, closeFault: "preflight" });
+    assert.equal(run.code, 1);
+    if (staleKey) {
+      assert.match(
+        run.stderr,
+        /Preview configuration does not match.*Rebuild and restart the preview.*\nPreview context teardown failed/,
+      );
+    }
+    assert.match(
+      run.stderr,
+      /Preview context teardown failed: Synthetic request disposal failure/,
+    );
+    assert.equal(run.tokenPosts, 0);
+  });
+}
 
 test("refuses a password POST redirect without reaching the second listener", async (t) => {
   const run = await runBrowser(t, { tokenRedirect: true });
@@ -384,7 +434,7 @@ test("requires clean Edit Profile navigation to work without confirmation", asyn
 
 for (const reload500 of [false, true]) {
   test(`reports later cases after Settings disposal fails (reload failure: ${reload500})`, async (t) => {
-    const run = await runBrowser(t, { closeFault: true, reload500 });
+    const run = await runBrowser(t, { closeFault: "settings", reload500 });
     assert.equal(run.code, 1);
     assert.match(
       run.stdout,
@@ -397,6 +447,34 @@ for (const reload500 of [false, true]) {
         /FAIL  the session survives a reload.*Settings reload document failed/,
       );
     assert.equal(run.stdout.match(/^PASS  /gm)?.length, 4);
+    assert.match(run.stdout, /4\/5 behaviours hold/);
+    assert.deepEqual(
+      run.stderr.match(/^Active pages at handoff: \d+$/gm),
+      Array(4).fill("Active pages at handoff: 0"),
+    );
+  });
+}
+
+test("stops before the next case when Settings pages cannot be closed", async (t) => {
+  const run = await runBrowser(t, { closeFault: "page" });
+  assert.equal(run.code, 1);
+  assert.match(
+    run.stdout,
+    /FAIL  the session survives a reload.*Context teardown failed/,
+  );
+  assert.match(run.stderr, /Case pages are still open/);
+  assert.doesNotMatch(run.stderr, /Active pages at handoff/);
+  assert.equal(run.libraryLoads, 0);
+});
+
+for (const cleanEditFault of ["inert", "route error"]) {
+  test(`rejects clean Edit Profile navigation with a ${cleanEditFault} destination`, async (t) => {
+    const run = await runBrowser(t, { cleanEditFault });
+    assert.equal(run.code, 1);
+    assert.match(
+      run.stdout,
+      /FAIL  the unsaved-changes blocker stops navigation/,
+    );
     assert.match(run.stdout, /4\/5 behaviours hold/);
   });
 }

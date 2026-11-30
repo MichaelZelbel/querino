@@ -123,6 +123,7 @@ async function verifyPreview(browser, base, { api, anonKey }) {
   const unverified = `Preview configuration could not be verified. ${rebuild}`;
   const violations = new Set();
   const close = await restrictRequests(ctx, [base], violations, true);
+  let refusal;
   try {
     const page = await ctx.newPage();
     const [request, response] = await Promise.all([
@@ -145,9 +146,16 @@ async function verifyPreview(browser, base, { api, anonKey }) {
         `Preview configuration does not match the test-copy API origin and anon key. ${rebuild}`,
       );
     }
-  } finally {
-    await close();
+  } catch (error) {
+    refusal = error;
   }
+  try {
+    await close();
+  } catch (error) {
+    const cleanup = `Preview context teardown failed: ${error.message}`;
+    throw new Error(refusal ? `${refusal.message}\n${cleanup}` : cleanup);
+  }
+  if (refusal) throw refusal;
 }
 
 async function signIn({ api, anonKey, email, password }) {
@@ -221,10 +229,18 @@ async function followLink(page, base, path) {
 async function checkBehaviours(newContext, base, email, expect) {
   let passed = 0;
   let count = 0;
+  async function followDiscover(page) {
+    await followLink(page, base, "/discover");
+    await expect(
+      page.getByRole("tab", { name: "Prompts", exact: true }),
+    ).toBeVisible({ timeout });
+  }
+
   async function check(name, run, signedIn = true) {
     count += 1;
     const { context, close } = await newContext(signedIn);
     const failures = [];
+    let pagesStillOpen = false;
     try {
       await run(await context.newPage());
     } catch (error) {
@@ -234,12 +250,20 @@ async function checkBehaviours(newContext, base, email, expect) {
       await close();
     } catch (error) {
       failures.push(`Context teardown failed: ${error.message.split("\n")[0]}`);
+      // Context disposal can fail before Playwright closes its pages.
+      await Promise.allSettled(context.pages().map((page) => page.close()));
+      pagesStillOpen = context.pages().length > 0;
     }
     if (failures.length) {
       console.log(`FAIL  ${name}  (${failures.join("; ")})`);
     } else {
       passed += 1;
       console.log(`PASS  ${name}`);
+    }
+    if (pagesStillOpen) {
+      throw new Error(
+        "Case pages are still open. Stopping before the next case.",
+      );
     }
   }
 
@@ -272,10 +296,7 @@ async function checkBehaviours(newContext, base, email, expect) {
       key: WORKSPACE_STORAGE_KEY,
       value: PERSONAL_WORKSPACE,
     });
-    await followLink(page, base, "/discover");
-    await expect(
-      page.getByRole("tab", { name: "Prompts", exact: true }),
-    ).toBeVisible({ timeout });
+    await followDiscover(page);
     await followLink(page, base, "/library");
     await expect(libraryHeading).toBeVisible({ timeout });
     if (
@@ -302,7 +323,7 @@ async function checkBehaviours(newContext, base, email, expect) {
     }
     page.on("dialog", dismissCleanDialog);
     try {
-      await followLink(page, base, "/discover");
+      await followDiscover(page);
     } catch (error) {
       if (!cleanDialog) throw error;
     } finally {
@@ -312,6 +333,9 @@ async function checkBehaviours(newContext, base, email, expect) {
 
     await open(page, editUrl);
     await field.fill("migration check, not saved", { timeout });
+    await expect(
+      page.getByText("Unsaved changes", { exact: true }),
+    ).toBeVisible({ timeout });
     const confirmation = page
       .waitForEvent("dialog", { timeout })
       .then(async (dialog) => {
@@ -406,6 +430,9 @@ try {
     const passed = await checkBehaviours(newContext, base, copy.email, expect);
     for (const violation of violations) console.error(violation);
     process.exitCode = passed && !violations.size ? 0 : 1;
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
   } finally {
     await browser.close();
   }

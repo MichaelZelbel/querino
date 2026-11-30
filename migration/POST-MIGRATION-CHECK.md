@@ -293,8 +293,9 @@ as the seeded Reader. Browser requests stay on the selected preview and test-cop
 API origins. The verifier blocks redirects and reports blocked application requests.
 Once setup succeeds, each behaviour starts in its own browser context. The
 verifier reports each result, including failures during case teardown. Setup
-failures or a browser-wide disconnect can stop the run before all results are
-available. Any failure makes the verifier exit nonzero.
+failures, pages that cannot be closed, or a browser-wide disconnect can stop
+the run before all results are available. Any failure makes the verifier exit
+nonzero.
 After success or failure, stop the preview you started and run
 `harness/test-copy.sh down`.
 
@@ -304,8 +305,9 @@ The provider clears this key on logout after observing a signed-in user.
 Switching to a real team needs an account that belongs to one.
 
 The unsaved-changes check follows the Discover link from a clean profile form
-without a dialog. It then reopens the form, edits the display name and dismisses
-the browser's leave confirmation to verify that the edit page stays open.
+without a dialog and verifies that Discover renders. It then reopens the form,
+edits the display name and dismisses the browser's leave confirmation to verify
+that the edit page stays open.
 The OAuth result checks that an anonymous auth
 page can read and write the app's redirect key. The app writes that key locally
 before handing off to Google or GitHub. The verifier exercises storage access on
