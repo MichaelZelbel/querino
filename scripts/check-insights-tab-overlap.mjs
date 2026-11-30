@@ -137,7 +137,7 @@ async function tabWaitScreenshot(page, caseName) {
     type: "png",
     timeout: DIAGNOSTIC_TIMEOUT,
   });
-  if (shotDir) await mkdir(shotDir, { recursive: true });
+  if (shotDir != null) await mkdir(shotDir, { recursive: true });
   const dir = await mkdtemp(
     resolve(shotDir ?? tmpdir(), `missing-tab-${caseName}-`),
   );
@@ -145,7 +145,7 @@ async function tabWaitScreenshot(page, caseName) {
   try {
     await writeFile(path, image, { flag: "wx" });
   } catch (error) {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
   return path;
@@ -413,127 +413,134 @@ try {
         },
         [storageKey, JSON.stringify(session), theme],
       );
+      const page = await context.newPage();
       for (const [index, path] of PAGES.entries()) {
-        const page = await context.newPage();
         const browserErrors = [];
         const failedRequests = [];
-        page.on("pageerror", (error) => browserErrors.push(String(error)));
-        page.on("console", (message) => {
+        const onPageError = (error) => browserErrors.push(String(error));
+        const onConsole = (message) => {
           if (message.type() === "error") browserErrors.push(message.text());
-        });
-        page.on("requestfailed", (request) => {
+        };
+        const onRequestFailed = (request) => {
           failedRequests.push({
             method: request.method(),
             url: request.url(),
             error: request.failure()?.errorText,
           });
-        });
-        await page.goto(origin + path, { waitUntil: "networkidle" });
-        await page.locator("main h1").first().waitFor({ timeout: 20_000 });
-        const tab = page.locator(TAB_SELECTOR);
-        const tabLocator = page.locator(`${TAB_SELECTOR}:visible`);
+        };
+        page.on("pageerror", onPageError);
+        page.on("console", onConsole);
+        page.on("requestfailed", onRequestFailed);
         try {
-          await tabLocator.first().waitFor({ timeout: 15_000 });
-        } catch (error) {
-          const where = `${path} ${width}px ${theme}`;
-          waitFailures++;
-          const [state, screenshot] = await Promise.allSettled([
-            tabWaitState(page, tab, tabLocator),
-            tabWaitScreenshot(page, `${width}-${theme}-${index + 1}`),
-          ]);
-          const record = [
-            format("Initial tab wait rejected for %s %O", where, error),
-            format(
-              "Page state",
-              state.status === "fulfilled"
-                ? JSON.stringify(state.value)
-                : `unavailable (${state.reason})`,
-            ),
-            format(
-              "Failure screenshot",
-              screenshot.status === "fulfilled"
-                ? screenshot.value
-                : screenshot.reason,
-            ),
-            `Browser errors ${JSON.stringify(browserErrors)}`,
-            `Network request failures ${JSON.stringify(failedRequests)}`,
-            `FAIL ${where}: no AI Insights tab shown (signed in?)`,
-          ].join("\n");
+          await page.goto(origin + path, { waitUntil: "networkidle" });
+          await page.locator("main h1").first().waitFor({ timeout: 20_000 });
+          const tab = page.locator(TAB_SELECTOR);
+          const tabLocator = page.locator(`${TAB_SELECTOR}:visible`);
           try {
-            await writeRecord(process.stderr, record);
-          } catch {
-            await writeRecord(process.stdout, record);
-          }
-          await page.close();
-          continue;
-        }
-        if (shotDir && width === 375 && theme === "light") {
-          mkdirSync(shotDir, { recursive: true });
-          const name = path.split("/")[1].replace(/s$/, "");
-          await page.screenshot({ path: join(shotDir, `${name}-375.png`) });
-          await page.evaluate((y) => window.scrollTo(0, y), HEIGHT);
-          await page.evaluate(
-            () =>
-              new Promise((r) =>
-                requestAnimationFrame(() => requestAnimationFrame(r)),
+            await tabLocator.first().waitFor({ timeout: 15_000 });
+          } catch (error) {
+            const where = `${path} ${width}px ${theme}`;
+            waitFailures++;
+            const [state, screenshot] = await Promise.allSettled([
+              tabWaitState(page, tab, tabLocator),
+              tabWaitScreenshot(page, `${width}-${theme}-${index + 1}`),
+            ]);
+            const record = [
+              format("Initial tab wait rejected for %s %O", where, error),
+              format(
+                "Page state",
+                state.status === "fulfilled"
+                  ? JSON.stringify(state.value)
+                  : `unavailable (${state.reason})`,
               ),
-          );
-          await page.screenshot({
-            path: join(shotDir, `${name}-375-scrolled.png`),
-          });
-          await page.evaluate(() => window.scrollTo(0, 0));
-        }
-        for (const state of ["as opened", "after open and close"]) {
-          if (state === "after open and close") {
-            await page.evaluate(() => window.scrollTo(0, 0));
-            await tabLocator.first().click();
-            await page
-              .locator('[aria-label="Close insights"]:visible')
-              .first()
-              .click();
-            await tabLocator.first().waitFor({ timeout: 5_000 });
+              format(
+                "Failure screenshot",
+                screenshot.status === "fulfilled"
+                  ? screenshot.value
+                  : screenshot.reason,
+              ),
+              `Browser errors ${JSON.stringify(browserErrors)}`,
+              `Network request failures ${JSON.stringify(failedRequests)}`,
+              `FAIL ${where}: no AI Insights tab shown (signed in?)`,
+            ].join("\n");
+            try {
+              await writeRecord(process.stderr, record);
+            } catch {
+              await writeRecord(process.stdout, record);
+            }
+            continue;
           }
-          {
-            const { column, hits } = await page.evaluate(measureColumn);
-            measured++;
-            const where = `${path} ${width}px ${theme} ${state} column`;
-            if (!column)
-              failures.push(`${where}: the tab has no column of its own`);
-            for (const h of hits)
-              failures.push(
-                `${where} ${column}: reaches into the tab's column: ${h}`,
-              );
-          }
-          const total = await page.evaluate(
-            () => document.documentElement.scrollHeight,
-          );
-          const positions = [];
-          for (let y = 0; y < total - HEIGHT; y += HEIGHT / 2)
-            positions.push(y);
-          positions.push(Math.max(0, total - HEIGHT));
-          for (const y of positions) {
-            await page.evaluate((y) => window.scrollTo(0, y), y);
+          if (shotDir && width === 375 && theme === "light") {
+            mkdirSync(shotDir, { recursive: true });
+            const name = path.split("/")[1].replace(/s$/, "");
+            await page.screenshot({ path: join(shotDir, `${name}-375.png`) });
+            await page.evaluate((y) => window.scrollTo(0, y), HEIGHT);
             await page.evaluate(
               () =>
                 new Promise((r) =>
                   requestAnimationFrame(() => requestAnimationFrame(r)),
                 ),
             );
-            const { tab, hits } = await page.evaluate(measure);
-            measured++;
-            const where = `${path} ${width}px ${theme} ${state} scrollY=${y}`;
-            if (!tab) {
-              failures.push(`${where}: no AI Insights tab shown`);
-              continue;
-            }
-            for (const h of hits)
-              failures.push(`${where}: tab ${tab} covers ${h}`);
+            await page.screenshot({
+              path: join(shotDir, `${name}-375-scrolled.png`),
+            });
+            await page.evaluate(() => window.scrollTo(0, 0));
           }
-          console.log(
-            `checked ${path} ${width}px ${theme} ${state}: ${positions.length} scroll positions`,
-          );
+          for (const state of ["as opened", "after open and close"]) {
+            if (state === "after open and close") {
+              await page.evaluate(() => window.scrollTo(0, 0));
+              await tabLocator.first().click();
+              await page
+                .locator('[aria-label="Close insights"]:visible')
+                .first()
+                .click();
+              await tabLocator.first().waitFor({ timeout: 5_000 });
+            }
+            {
+              const { column, hits } = await page.evaluate(measureColumn);
+              measured++;
+              const where = `${path} ${width}px ${theme} ${state} column`;
+              if (!column)
+                failures.push(`${where}: the tab has no column of its own`);
+              for (const h of hits)
+                failures.push(
+                  `${where} ${column}: reaches into the tab's column: ${h}`,
+                );
+            }
+            const total = await page.evaluate(
+              () => document.documentElement.scrollHeight,
+            );
+            const positions = [];
+            for (let y = 0; y < total - HEIGHT; y += HEIGHT / 2)
+              positions.push(y);
+            positions.push(Math.max(0, total - HEIGHT));
+            for (const y of positions) {
+              await page.evaluate((y) => window.scrollTo(0, y), y);
+              await page.evaluate(
+                () =>
+                  new Promise((r) =>
+                    requestAnimationFrame(() => requestAnimationFrame(r)),
+                  ),
+              );
+              const { tab, hits } = await page.evaluate(measure);
+              measured++;
+              const where = `${path} ${width}px ${theme} ${state} scrollY=${y}`;
+              if (!tab) {
+                failures.push(`${where}: no AI Insights tab shown`);
+                continue;
+              }
+              for (const h of hits)
+                failures.push(`${where}: tab ${tab} covers ${h}`);
+            }
+            console.log(
+              `checked ${path} ${width}px ${theme} ${state}: ${positions.length} scroll positions`,
+            );
+          }
+        } finally {
+          page.off("pageerror", onPageError);
+          page.off("console", onConsole);
+          page.off("requestfailed", onRequestFailed);
         }
-        await page.close();
       }
       await context.close();
     }
