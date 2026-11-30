@@ -219,11 +219,35 @@ async function expectItemLoadFailure(page: Page) {
   await expect(items.getByText("This collection is empty")).toHaveCount(0);
 }
 
-function fixtureHeaders() {
+async function writeFixture(
+  phase: "setup" | "restore",
+  method: "POST" | "PATCH" | "DELETE",
+  table: string,
+  expectedStatus: number,
+  options: { id?: string; data?: object },
+) {
+  const api = loopbackOrigin(process.env.QUERINO_TEST_COPY_API_URL);
   const key = process.env.QUERINO_TEST_COPY_SERVICE_ROLE_KEY;
   if (!key)
     throw new Error("Load the test copy exports before running this test");
-  return { apikey: key, Authorization: `Bearer ${key}` };
+  const target = new URL(`/rest/v1/${table}`, api);
+  if (options.id) target.searchParams.set("id", `eq.${options.id}`);
+  const operation = `Fixture ${phase} ${method} ${table}`;
+  // Keep privileged writes outside Playwright's request logging and tracing.
+  const response = await fetch(target, {
+    method,
+    body: JSON.stringify(options.data),
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    redirect: "manual",
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => {
+    throw new Error(`${operation} failed in transport`);
+  });
+  expect(response.status, operation).toBe(expectedStatus);
 }
 
 async function withFixtureCleanup(
@@ -241,26 +265,18 @@ async function withFixtureCleanup(
   await cleanup();
 }
 
-test("a collection with no members settles at zero", async ({
-  page,
-  request,
-}) => {
-  const api = loopbackOrigin(process.env.QUERINO_TEST_COPY_API_URL);
-  const headers = fixtureHeaders();
-  const collections = `${api}/rest/v1/collections`;
+test("a collection with no members settles at zero", async ({ page }) => {
   const id = crypto.randomUUID();
-  const setup = await request.post(collections, {
-    headers,
-    data: {
-      id,
-      owner_id: process.env.QUERINO_TEST_COPY_AUTHOR_ID,
-      title: "Empty collection",
-      is_public: true,
-    },
-  });
-  expect(setup.status()).toBe(201);
   await withFixtureCleanup(
     async () => {
+      await writeFixture("setup", "POST", "collections", 201, {
+        data: {
+          id,
+          owner_id: process.env.QUERINO_TEST_COPY_AUTHOR_ID,
+          title: "Empty collection",
+          is_public: true,
+        },
+      });
       await page.goto(`/collections/${id}`);
       const items = itemRegion(page);
       await expect(items.getByText("This collection is empty")).toBeVisible();
@@ -271,12 +287,7 @@ test("a collection with no members settles at zero", async ({
         page.getByRole("tab", { name: "All 0", exact: true }),
       ).toBeVisible();
     },
-    async () => {
-      const cleanup = await request.delete(`${collections}?id=eq.${id}`, {
-        headers,
-      });
-      expect(cleanup.status()).toBe(204);
-    },
+    () => writeFixture("restore", "DELETE", "collections", 204, { id }),
   );
 });
 
@@ -401,10 +412,8 @@ test("seeded public catalog listing and sitemap destinations open", async ({
 
 test("returning visitors recheck visibility across all collection item kinds", async ({
   page,
-  request,
 }) => {
   const api = loopbackOrigin(process.env.QUERINO_TEST_COPY_API_URL);
-  const headers = fixtureHeaders();
   const artifacts = [
     ["prompts", 101, "is_public", "Summarise a meeting transcript"],
     ["skills", 201, "published", publicSkill],
@@ -414,14 +423,10 @@ test("returning visitors recheck visibility across all collection item kinds", a
   async function setVisibility(visible: boolean) {
     const writes = await Promise.allSettled(
       artifacts.map(async ([table, suffix, column]) => {
-        const response = await request.patch(
-          `${api}/rest/v1/${table}?id=eq.${fixtureId(suffix)}`,
-          {
-            headers,
-            data: { [column]: visible },
-          },
-        );
-        expect(response.status(), `Visibility PATCH for ${table}`).toBe(204);
+        await writeFixture(visible ? "restore" : "setup", "PATCH", table, 204, {
+          id: fixtureId(suffix),
+          data: { [column]: visible },
+        });
       }),
     );
     const failed = writes.filter((write) => write.status === "rejected");
@@ -475,28 +480,24 @@ test("returning visitors recheck visibility across all collection item kinds", a
 
 test("a visitor can open a prompt whose slug is a reserved route", async ({
   page,
-  request,
 }) => {
-  const api = loopbackOrigin(process.env.QUERINO_TEST_COPY_API_URL);
-  const headers = fixtureHeaders();
-  async function setSlug(slug: string) {
-    const response = await request.patch(
-      `${api}/rest/v1/prompts?id=eq.${fixtureId(102)}`,
-      { headers, data: { slug } },
-    );
-    expect(response.status()).toBe(204);
-  }
-
   await withFixtureCleanup(
     async () => {
-      await setSlug("wizard");
+      await writeFixture("setup", "PATCH", "prompts", 204, {
+        id: fixtureId(102),
+        data: { slug: "wizard" },
+      });
       await page.goto(mixedPath);
       await itemRegion(page)
         .getByRole("link", { name: new RegExp(publicPrompt) })
         .click();
       await expect(detailHeading(page, publicPrompt)).toBeVisible();
     },
-    () => setSlug("explain-a-code-diff-to-a-reviewer"),
+    () =>
+      writeFixture("restore", "PATCH", "prompts", 204, {
+        id: fixtureId(102),
+        data: { slug: "explain-a-code-diff-to-a-reviewer" },
+      }),
   );
 });
 
@@ -504,6 +505,8 @@ const paginationScenarios = [
   "stable",
   "delete",
   "reorder",
+  "unread row UUID moves behind the cursor",
+  "read row UUID moves ahead of the cursor",
   "failed continuation",
 ] as const;
 for (const scenario of paginationScenarios) {
@@ -551,15 +554,30 @@ async function checkVisitorPagination(
     item_type,
     item_id,
     sort_order,
+    created_at: null,
   });
-  const hidden = Array.from({ length: 998 }, (_, index) =>
-    member(index, kinds[index % kinds.length][0], crypto.randomUUID(), index),
+  const hidden = Array.from({ length: 996 }, (_, index) =>
+    member(
+      index,
+      kinds[index % 3][0],
+      fixtureId(2000 + index).replace(/^0b/, "0a"),
+      index,
+    ),
   );
+  const prompt = member(997, "prompt", fixtureId(101), null);
+  const skill = member(999, "skill", fixtureId(201), 999);
+  const workflow = member(1000, "workflow", fixtureId(301), 999);
+  const kit = member(998, "prompt_kit", fixtureId(401), 1001);
   const rows = [
     ...hidden,
-    member(998, "claw", crypto.randomUUID(), 998),
-    ...kinds.map(([kind, , suffix], index) =>
-      member(999 + index, kind, fixtureId(suffix), index === 3 ? null : 999),
+    member(996, "claw", fixtureId(1999), 998),
+    prompt,
+    skill,
+    workflow,
+    kit,
+    member(1001, "skill", fixtureId(2000), 1002),
+    ...Array.from({ length: 101 }, (_, index) =>
+      member(1002 + index, "workflow", fixtureId(3000 + index), index),
     ),
   ];
   const headers = { "access-control-allow-origin": "*" };
@@ -574,7 +592,8 @@ async function checkVisitorPagination(
       const offset = Number(params.get("offset") ?? 0);
       const limit = Number(params.get("limit") ?? 1000);
       const cursor = params.get("id")?.replace(/^gt\./, "");
-      const continuation = !!cursor || offset > 0;
+      const seek = params.get("or");
+      const continuation = !!cursor || !!seek || offset > 0;
       if (continuation) continuations++;
       if (continuation && scenario === "failed continuation") {
         await route.fulfill({
@@ -586,26 +605,64 @@ async function checkVisitorPagination(
       }
       const current =
         continuation && scenario === "delete" ? rows.slice(1) : rows;
+      const boundary = seek?.match(
+        /^\(item_type\.gt\.([a-z_]+),and\(item_type\.eq\.([a-z_]+),item_id\.gt\.([a-f0-9-]+)\)\)$/,
+      );
+      if (seek) expect(boundary).not.toBeNull();
       const pageRows = current
-        .map((row) =>
-          continuation && scenario === "reorder" && row.id === fixtureId(11000)
-            ? { ...row, sort_order: -1 }
-            : row,
-        )
-        .filter(({ id }) => !cursor || id > cursor);
+        .map((row) => {
+          if (!continuation) return row;
+          if (row === workflow && scenario === "reorder")
+            return { ...row, sort_order: -1 };
+          if (
+            row === workflow &&
+            scenario === "unread row UUID moves behind the cursor"
+          ) {
+            return { ...row, id: fixtureId(9999) };
+          }
+          if (
+            row === skill &&
+            scenario === "read row UUID moves ahead of the cursor"
+          ) {
+            return { ...row, id: fixtureId(12000) };
+          }
+          return row;
+        })
+        .filter((row) => {
+          if (boundary) {
+            const [, laterType, sameType, itemId] = boundary;
+            return (
+              row.item_type > laterType ||
+              (row.item_type === sameType && row.item_id > itemId)
+            );
+          }
+          return !cursor || row.id > cursor;
+        });
       const order = params.get("order")?.split(",") ?? [];
-      const compareId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      const compareText = (a: string, b: string) =>
+        a < b ? -1 : a > b ? 1 : 0;
       pageRows.sort((a, b) => {
         for (const column of order) {
-          if (column === "id.asc") return compareId(a.id, b.id);
-          if (column === "sort_order.asc") {
-            const position =
-              (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
-            if (position) return position;
+          switch (column) {
+            case "id.asc":
+              return compareText(a.id, b.id);
+            case "item_type.asc": {
+              const type = compareText(a.item_type, b.item_type);
+              if (type) return type;
+              break;
+            }
+            case "item_id.asc":
+              return compareText(a.item_id, b.item_id);
+            case "sort_order.asc": {
+              const position =
+                (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
+              if (position) return position;
+              break;
+            }
           }
         }
-        // With no identity tiebreaker the server can return ties in a new order.
-        return continuation ? compareId(a.id, b.id) : compareId(b.id, a.id);
+        // Without a unique ordering key, the server may return ties in a new order.
+        return continuation ? compareText(a.id, b.id) : compareText(b.id, a.id);
       });
       await route.fulfill({
         headers,
@@ -645,7 +702,10 @@ async function checkVisitorPagination(
   await expect(items.getByRole("heading")).toHaveText("All Items (4)");
   expect(continuations).toBe(1);
   const expected =
-    scenario === "reorder" ? [kinds[1], kinds[0], kinds[2], kinds[3]] : kinds;
+    scenario === "reorder" ||
+    scenario === "unread row UUID moves behind the cursor"
+      ? [kinds[2], kinds[1], kinds[3], kinds[0]]
+      : [kinds[1], kinds[2], kinds[3], kinds[0]];
   const links = items.getByRole("link");
   await expect(links).toHaveCount(expected.length);
   for (const [index, [, , , title, path]] of expected.entries()) {

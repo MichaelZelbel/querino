@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
 import { collectionItemsKey } from "@/lib/invalidateArtifactQueries";
 import { INDEX_PAGE } from "@/lib/publicIndex";
 import type { ArtifactListTable } from "@/lib/artifactListColumns";
@@ -90,6 +91,11 @@ export function useCollection(id: string, initial?: CollectionWithOwner) {
   });
 }
 
+function collectionItem(row: Tables<"collection_items">): CollectionItem {
+  // The database CHECK constraint limits the kind; generated types use text.
+  return { ...row, item_type: row.item_type as CollectionItem["item_type"] };
+}
+
 export function useCollectionItems(collectionId: string) {
   return useQuery({
     queryKey: collectionItemsKey(collectionId),
@@ -101,7 +107,7 @@ export function useCollectionItems(collectionId: string) {
         .order("sort_order", { ascending: true });
 
       if (error) throw error;
-      return data as CollectionItem[];
+      return data.map(collectionItem);
     },
     enabled: !!collectionId,
   });
@@ -185,27 +191,35 @@ export function useVisitorCollectionItems(collectionId: string) {
     refetchOnMount: "always",
     queryFn: async ({ signal }) => {
       const items: CollectionItem[] = [];
-      let afterId: string | undefined;
+      let after: CollectionItem | undefined;
       for (;;) {
         const page = supabase
           .from("collection_items")
           .select("*")
           .eq("collection_id", collectionId)
-          .order("id", { ascending: true })
+          .order("item_type", { ascending: true })
+          .order("item_id", { ascending: true })
           .limit(INDEX_PAGE)
           .abortSignal(signal);
-        const { data, error } = await (afterId ? page.gt("id", afterId) : page);
+        // The unique member key within a collection survives UUID and position edits.
+        const { data, error } = await (after
+          ? page.or(
+              `item_type.gt.${after.item_type},and(item_type.eq.${after.item_type},item_id.gt.${after.item_id})`,
+            )
+          : page);
         if (error) throw error;
-        items.push(...(data as CollectionItem[]));
+        const members = data.map(collectionItem);
+        items.push(...members);
         if (data.length < INDEX_PAGE) break;
-        afterId = data[data.length - 1].id;
+        after = members[members.length - 1];
       }
 
-      // Owner edits can move display positions between reads. Keep ID order
-      // for ties via stable sort, and match Postgres's ascending NULLS LAST.
-      items.sort(
-        (a, b) => (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity),
-      );
+      // Match Postgres's ascending NULLS LAST and preserve membership ID ties.
+      items.sort((a, b) => {
+        const position =
+          (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
+        return position || a.id.localeCompare(b.id);
+      });
 
       const details = await resolveCollectionItemDetails(items, signal);
       return items.flatMap((item) => {
