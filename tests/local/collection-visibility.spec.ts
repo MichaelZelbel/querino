@@ -1,3 +1,4 @@
+import type { CollectionItem } from "../../src/types/collection";
 import { expect, test, type Page } from "@playwright/test";
 
 const fixtureId = (suffix: number) =>
@@ -507,6 +508,9 @@ const paginationScenarios = [
   "reorder",
   "unread row UUID moves behind the cursor",
   "read row UUID moves ahead of the cursor",
+  "later kind after the boundary",
+  "reused membership UUID",
+  "two unset positions",
   "failed continuation",
 ] as const;
 for (const scenario of paginationScenarios) {
@@ -545,7 +549,7 @@ async function checkVisitorPagination(
   ] as const;
   const member = (
     identity: number,
-    item_type: string,
+    item_type: CollectionItem["item_type"],
     item_id: string,
     sort_order: number | null,
   ) => ({
@@ -564,13 +568,25 @@ async function checkVisitorPagination(
       index,
     ),
   );
-  const prompt = member(997, "prompt", fixtureId(101), null);
+  const twoUnset = scenario === "two unset positions";
+  const prompt = member(twoUnset ? 12000 : 997, "prompt", fixtureId(101), null);
   const skill = member(999, "skill", fixtureId(201), 999);
   const workflow = member(1000, "workflow", fixtureId(301), 999);
-  const kit = member(998, "prompt_kit", fixtureId(401), 1001);
+  const kit = member(998, "prompt_kit", fixtureId(401), twoUnset ? null : 1001);
+  // The only readable kit must be beyond the first detail batch.
+  const hiddenKits = Array.from({ length: 101 }, (_, index) =>
+    member(2000 + index, "prompt_kit", fixtureId(4000 + index), index),
+  );
+  // Shift the 1000th tuple from workflow to skill for the later-kind branch.
+  const extraPrompts = Array.from(
+    { length: scenario === "later kind after the boundary" ? 400 : 0 },
+    (_, index) =>
+      member(2200 + index, "prompt", fixtureId(5000 + index), index),
+  );
   const rows = [
     ...hidden,
-    member(996, "claw", fixtureId(1999), 998),
+    ...hiddenKits,
+    ...extraPrompts,
     prompt,
     skill,
     workflow,
@@ -612,6 +628,8 @@ async function checkVisitorPagination(
       const pageRows = current
         .map((row) => {
           if (!continuation) return row;
+          if (row === workflow && scenario === "reused membership UUID")
+            return { ...row, id: skill.id };
           if (row === workflow && scenario === "reorder")
             return { ...row, sort_order: -1 };
           if (
@@ -622,7 +640,8 @@ async function checkVisitorPagination(
           }
           if (
             row === skill &&
-            scenario === "read row UUID moves ahead of the cursor"
+            (scenario === "read row UUID moves ahead of the cursor" ||
+              scenario === "reused membership UUID")
           ) {
             return { ...row, id: fixtureId(12000) };
           }
@@ -711,5 +730,11 @@ async function checkVisitorPagination(
   for (const [index, [, , , title, path]] of expected.entries()) {
     await expect(links.nth(index)).toContainText(title);
     await expect(links.nth(index)).toHaveAttribute("href", path);
+  }
+  if (scenario === "reused membership UUID") {
+    await page.getByRole("tab", { name: "Workflows 1", exact: true }).click();
+    await expect(items.getByRole("heading")).toHaveText("Workflows (1)");
+    await expect(links).toHaveCount(1);
+    await expect(links).toHaveAttribute("href", kinds[2][4]);
   }
 }

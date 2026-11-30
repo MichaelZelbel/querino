@@ -240,7 +240,6 @@ export default function CollectionDetail({
   const getItemLink = (item: any) => {
     const itemType: CollectionItem["item_type"] = item.item_type;
     const table = COLLECTION_ITEM_TABLES[itemType];
-    if (!table) return "#";
     if (isVisitor && item.data) return artifactDetailPath(table, item.data);
     const address = item.data?.slug || item.item_id;
     return ARTIFACT_DETAIL_ROUTE[table].replace("$slug", () => address);
@@ -401,7 +400,9 @@ export default function CollectionDetail({
             <div className="space-y-2">
               {filteredItems.map((item) => (
                 <Card
-                  key={item.id}
+                  key={
+                    isVisitor ? `${item.item_type}:${item.item_id}` : item.id
+                  }
                   className="hover:shadow-md transition-shadow"
                 >
                   <CardContent className="p-4">

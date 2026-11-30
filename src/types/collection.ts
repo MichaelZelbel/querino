@@ -11,7 +11,7 @@ export interface Collection {
 }
 
 export type CollectionItem = Omit<Tables<"collection_items">, "item_type"> & {
-  item_type: "prompt" | "skill" | "workflow" | "prompt_kit" | "claw";
+  item_type: "prompt" | "skill" | "workflow" | "prompt_kit";
 };
 
 export interface CollectionWithOwner extends Collection {

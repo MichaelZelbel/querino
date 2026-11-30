@@ -84,8 +84,10 @@ Deno.test(
       ["collection-item-details", "k"],
     ]) {
       assertEquals(
-        invalidated.some((prefix) =>
-          prefix.every((part, index) => part === key[index]),
+        invalidated.some(
+          (prefix) =>
+            prefix.length > 0 &&
+            prefix.every((part, index) => part === key[index]),
         ),
         true,
         key[0] as string,

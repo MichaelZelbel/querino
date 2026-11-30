@@ -121,16 +121,14 @@ export interface CollectionItemSummary {
   description: string | null;
 }
 
-// "claw" rows can still exist in old collections; the table is gone.
 export const COLLECTION_ITEM_TABLES: Record<
   CollectionItem["item_type"],
-  ArtifactListTable | null
+  ArtifactListTable
 > = {
   prompt: "prompts",
   skill: "skills",
   workflow: "workflows",
   prompt_kit: "prompt_kits",
-  claw: null,
 };
 
 async function resolveCollectionItemDetails(
@@ -139,7 +137,6 @@ async function resolveCollectionItemDetails(
 ) {
   const idsByType = new Map<CollectionItem["item_type"], Set<string>>();
   for (const item of items) {
-    if (!COLLECTION_ITEM_TABLES[item.item_type]) continue;
     const ids = idsByType.get(item.item_type) ?? new Set<string>();
     ids.add(item.item_id);
     idsByType.set(item.item_type, ids);
@@ -149,7 +146,6 @@ async function resolveCollectionItemDetails(
   await Promise.all(
     [...idsByType].map(async ([type, ids]) => {
       const table = COLLECTION_ITEM_TABLES[type];
-      if (!table) return;
       const itemIds = [...ids];
       // Bound the GET URL as well as the number of rows PostgREST can return.
       const batchSize = 100;
@@ -245,14 +241,14 @@ export function useOwnItemsForPicker(
     queryKey: ["collection-picker-items", itemType, userId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from(table!)
+        .from(table)
         .select("id, title")
         .eq("author_id", userId!)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data ?? [];
     },
-    enabled: !!userId && !!table,
+    enabled: !!userId,
   });
 }
 
@@ -351,7 +347,7 @@ export function useAddToCollection() {
   return useMutation({
     mutationFn: async (data: {
       collection_id: string;
-      item_type: "prompt" | "skill" | "workflow" | "prompt_kit" | "claw";
+      item_type: CollectionItem["item_type"];
       item_id: string;
     }) => {
       // Get current max sort_order
