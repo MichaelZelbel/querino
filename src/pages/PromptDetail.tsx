@@ -417,7 +417,12 @@ export default function PromptDetail({ prompt }: { prompt: PromptWithAuthor }) {
 
               {canEdit && (
                 <Link to={`/library/${prompt.slug}/edit`}>
-                  <Button size="lg" variant="outline" className="gap-2">
+                  <Button
+                    data-author-edit=""
+                    size="lg"
+                    variant="outline"
+                    className="gap-2"
+                  >
                     <Pencil className="h-4 w-4" />
                     Edit Prompt
                   </Button>

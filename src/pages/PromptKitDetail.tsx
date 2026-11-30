@@ -284,7 +284,12 @@ export default function PromptKitDetail({ kit }: { kit: KitWithAuthor }) {
               </Button>
               {canEdit && (
                 <Link to={`/prompt-kits/${kit.slug}/edit`}>
-                  <Button size="lg" variant="outline" className="gap-2">
+                  <Button
+                    data-author-edit=""
+                    size="lg"
+                    variant="outline"
+                    className="gap-2"
+                  >
                     <Pencil className="h-4 w-4" />
                     Edit Kit
                   </Button>
