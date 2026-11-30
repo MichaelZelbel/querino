@@ -2,9 +2,7 @@
 // Vite and tsc accept both forms (allowImportingTsExtensions).
 import { safeStorage } from "@/lib/safeStorage.ts";
 
-import sessionStorageKeys from "./sessionStorageKeys.json" with { type: "json" };
-
-const { REDIRECT_KEY } = sessionStorageKeys;
+const REDIRECT_KEY = "querino_redirect_path";
 export const DEFAULT_REDIRECT = "/library";
 
 /**

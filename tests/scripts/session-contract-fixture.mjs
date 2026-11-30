@@ -22,9 +22,6 @@ export function checkout({ apiPort = 21000, missingState, browser } = {}) {
   const runner = join(tmp, "migration", "session-contract-check.mjs");
   mkdirSync(join(tmp, "migration"));
   copyFileSync(new URL("migration/session-contract-check.mjs", repo), runner);
-  const storageKeys = "src/lib/sessionStorageKeys.json";
-  mkdirSync(join(tmp, "src", "lib"), { recursive: true });
-  copyFileSync(new URL(storageKeys, repo), join(tmp, storageKeys));
   if (browser) {
     symlinkSync(
       fileURLToPath(new URL("node_modules", repo)),

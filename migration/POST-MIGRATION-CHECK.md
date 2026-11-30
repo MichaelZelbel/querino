@@ -263,12 +263,17 @@ migration run reported **5 of 5**. Use the isolated-copy procedure below for a f
 Use Node.js 22.12 or later for the production preview procedure and the verifier's
 browser tests. From the repository root, with dependencies and
 Playwright Chromium installed (`npx playwright install chromium`), start the
-copy, load its exports and build:
+copy, load its exports, add the synthetic row for the original
+`/prompts/folder-to-memory` sample, and build:
 
 ```bash
 harness/test-copy.sh up >/dev/null &&
   copy_exports="$(harness/test-copy.sh env)" &&
   eval "$copy_exports" &&
+  docker exec -i "supabase_db_${QUERINO_TEST_COPY_PROJECT_ID:?}" \
+    psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+    -v author_id="${QUERINO_TEST_COPY_AUTHOR_ID:?}" \
+    < migration/session-contract-fixture.sql &&
   npm run build
 ```
 
@@ -291,27 +296,18 @@ copy_exports="$(harness/test-copy.sh env)" &&
 The verifier checks the served preview's Supabase configuration before signing in
 as the seeded Reader. Browser requests stay on the selected preview and test-copy
 API origins. The verifier blocks redirects and reports blocked application requests.
-Once setup succeeds, each behaviour starts in its own browser context. The
-verifier reports each result, including failures during case teardown. Setup
-failures, pages that cannot be closed, or a browser-wide disconnect can stop
-the run before all results are available. Any failure makes the verifier exit
-nonzero.
+Once setup succeeds, the five original checks run in a single signed-in browser
+context. The session is seeded once so reloads exercise the browser's storage.
+The verifier exits nonzero if a check or runtime guard fails.
 After success or failure, stop the preview you started and run
 `harness/test-copy.sh down`.
 
-The workspace check seeds the personal selection and follows links from Library to
-Discover and back, verifies that both destinations render, then reads the key.
-The provider clears this key on logout after observing a signed-in user.
-Switching to a real team needs an account that belongs to one.
-
-The unsaved-changes check follows the Discover link from a clean profile form
-without a dialog and verifies that Discover renders. It then reopens the form,
-edits the display name and dismisses the browser's leave confirmation to verify
-that the edit page stays open.
-The OAuth result checks that an anonymous auth
-page can read and write the app's redirect key. The app writes that key locally
-before handing off to Google or GitHub. The verifier exercises storage access on
-Auth. Provider interaction is outside this procedure.
+The original observations are the Settings path before and after reload, the
+Personal workspace storage value after Library → Discover → Library, the
+Edit Profile path or visible dialog after attempting to leave an unsaved edit,
+storage API availability after the signed-in visit to `/auth?redirect=/settings`,
+and the Author byline on a direct visit to `/prompts/folder-to-memory`.
+The provider round trip and switching to a real team remain outside this check.
 
 The input refusal tests run in `npm run test:scripts` without Chromium. Run the
 browser regression tests separately with Chromium installed:

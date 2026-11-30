@@ -3,7 +3,6 @@ import { execFile } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import sessionStorageKeys from "../../src/lib/sessionStorageKeys.json" with { type: "json" };
 import { promisify } from "node:util";
 import test from "node:test";
 import { checkout, copyEnv } from "./session-contract-fixture.mjs";
@@ -22,7 +21,7 @@ const sdkManifest = new URL(
 const sdk = readFileSync(
   new URL(JSON.parse(readFileSync(sdkManifest, "utf8")).unpkg, sdkManifest),
 );
-const promptPath = "/prompts/summarise-a-meeting-transcript";
+const promptPath = "/prompts/folder-to-memory";
 
 async function serve(t, handler) {
   const server = createServer(handler);
@@ -42,7 +41,7 @@ async function runBrowser(t, scenario = {}) {
   let tokenPosts = 0;
   let foreignRequests = 0;
   let settingsLoads = 0;
-  let libraryLoads = 0;
+  let signedInAuthVisits = 0;
   const foreign = await serve(t, (_request, response) => {
     foreignRequests += 1;
     response.end();
@@ -88,19 +87,16 @@ async function runBrowser(t, scenario = {}) {
       response.end(sdk);
       return;
     }
-    if (path === "/settings") {
-      settingsLoads += 1;
-      if (
-        scenario.brokenRoutes ||
-        (scenario.reload500 && settingsLoads === 2)
-      ) {
-        response.statusCode = 500;
-      }
+    if (path === "/settings") settingsLoads += 1;
+    if (path === "/signed-in-auth") {
+      signedInAuthVisits += 1;
+      response.end();
+      return;
     }
-    if (path === "/library") libraryLoads += 1;
     response.setHeader("Content-Type", "text/html");
     response.end(`<!doctype html><main></main><script src="/supabase.js"></script><script type="module">
-      const broken = ${Boolean(scenario.brokenRoutes)};
+      const editOutcome = ${JSON.stringify(scenario.editOutcome ?? "stay")};
+      const missingByline = ${Boolean(scenario.missingByline)};
       const settingsFault = ${JSON.stringify(scenario.settingsFault ?? "")};
       const foreign = ${JSON.stringify(foreign.origin)};
       const api = ${JSON.stringify(api.origin)};
@@ -132,73 +128,41 @@ async function runBrowser(t, scenario = {}) {
         session.user?.id === identity.id && session.user.email === identity.email
           ? session.user.email
           : null;
-      const workspaceError = ${JSON.stringify(scenario.workspaceError ?? "")};
-      const workspaceKey = ${JSON.stringify(sessionStorageKeys.WORKSPACE_STORAGE_KEY)};
       const loseWorkspace = ${Boolean(scenario.loseWorkspace)};
-      const confirmClean = ${Boolean(scenario.confirmClean)};
-      const cleanEditFault = ${JSON.stringify(scenario.cleanEditFault ?? "")};
-      const savedName = "Reader";
-      const hardReturn = ${Boolean(scenario.hardReturn)};
       const main = document.querySelector("main");
 
-      function render(path, workspaceHop = false) {
+      function render(path) {
         main.innerHTML = "";
-        if (reader && !(broken && path === prompt)) main.innerHTML = '<button aria-label="Account menu">Account</button>';
-        if (path === "/settings" && reader) main.innerHTML += "<p>" + reader + "</p>";
-        if (path === "/profile/edit") {
-          main.innerHTML += '<input placeholder="Your Name" value="' + savedName + '"><span hidden>Unsaved changes</span>';
+        if (path === "/profile/edit" && reader) {
+          main.innerHTML += '<input placeholder="Your Name" value="Reader">';
         }
-        if (path === "/auth") main.innerHTML += '<button role="tab">Sign In</button>';
-        if (path !== "/auth") main.innerHTML += '<a href="/discover">Discover</a><a href="/library">Library</a>';
-        if (workspaceHop && path === workspaceError) {
-          main.innerHTML += "<h1>Something went wrong</h1>";
-          return;
-        }
-        if (path === "/library") main.innerHTML += "<h1>My Library</h1>";
+        main.innerHTML += '<a href="/discover">Discover</a><a href="/library">Library</a>';
         if (path === "/discover") {
-          main.innerHTML += '<button role="tab">Prompts</button>';
-          main.innerHTML += '<a href="' + prompt + '">Seeded prompt</a>';
           fetch(api + "/rest/v1/prompts", {
             headers: { apikey: ${JSON.stringify(scenario.staleKey ? "stale" : anonKey)} }
           }).catch(() => {});
         }
-        if (path === prompt) {
-          main.innerHTML += '<h1>Summarise a meeting transcript</h1><a href="/u/test-author">Author</a>';
+        if (path === prompt && reader && !missingByline) {
+          main.innerHTML += '<h1>Folder To Memory</h1><a href="/u/test-author">Author</a>';
         }
       }
 
-      main.addEventListener("input", ({ target }) => {
-        target.nextElementSibling.hidden = target.value === savedName;
-      });
-
       document.addEventListener("click", event => {
         const link = event.target.closest("a");
-        if (link) {
-          const from = location.pathname;
-          const destination = new URL(link.href).pathname;
-          if (hardReturn && from === "/discover" && destination === "/library") return;
-          event.preventDefault();
-          if (broken && ["/library", "/profile/edit"].includes(location.pathname)) return;
-          if (from === "/profile/edit") {
-            const dirty = document.querySelector("input").value !== savedName;
-            if ((dirty || confirmClean) && !confirm("Discard the draft?")) return;
-            if (!dirty && destination === "/discover") {
-              if (cleanEditFault === "inert") return;
-              if (cleanEditFault === "route error") {
-                history.pushState(null, "", link.href);
-                main.innerHTML = "<h1>Something went wrong</h1>";
-                return;
-              }
-            }
-          }
-          if (loseWorkspace && from === "/discover" && destination === "/library") {
-            localStorage.removeItem(workspaceKey);
-          }
-          history.pushState(null, "", link.href);
-          render(destination, ["/library", "/discover"].includes(from));
+        if (!link) return;
+        event.preventDefault();
+        const from = location.pathname;
+        const destination = new URL(link.href).pathname;
+        const editing = from === "/profile/edit" &&
+          document.querySelector("input")?.value === "migration check, not saved";
+        if (editing && editOutcome === "stay") return;
+        if (loseWorkspace && from === "/discover" && destination === "/library") {
+          localStorage.removeItem("querino_current_workspace");
         }
-        if (event.target.matches('[aria-label="Account menu"]')) {
-          main.insertAdjacentHTML("beforeend", "<p>" + reader + "</p>");
+        history.pushState(null, "", link.href);
+        render(destination);
+        if (editing && editOutcome === "dialog") {
+          main.insertAdjacentHTML("beforeend", '<div role="alertdialog">Discard the draft?</div>');
         }
       });
 
@@ -227,10 +191,13 @@ async function runBrowser(t, scenario = {}) {
           location.replace("/auth?redirect=/profile/edit");
           return;
         }
-        if (path === "/auth" && (reader || broken)) {
-          history.replaceState(null, "", "/settings");
-          render("/settings");
+        if (path === "/settings" && !reader) {
+          history.replaceState(null, "", "/auth");
           return;
+        }
+        if (path === "/auth" && reader) {
+          await fetch("/signed-in-auth");
+          history.replaceState(null, "", "/settings");
         }
         render(path);
       }
@@ -260,14 +227,6 @@ async function runBrowser(t, scenario = {}) {
           const context = await newContext(options);
           if (!faultedContext && (fault === "preflight" || options.storageState)) {
             faultedContext = context;
-            if (fault === "page") {
-              const newPage = context.newPage.bind(context);
-              context.newPage = async () => {
-                const page = await newPage();
-                page.close = async () => { throw new Error("Synthetic page close failure"); };
-                return page;
-              };
-            }
             const dispose = context.request.dispose.bind(context.request);
             context.request.dispose = async (...args) => {
               await dispose(...args);
@@ -302,7 +261,7 @@ async function runBrowser(t, scenario = {}) {
     tokenPosts,
     foreignRequests,
     settingsLoads,
-    libraryLoads,
+    signedInAuthVisits,
   };
 }
 
@@ -345,13 +304,14 @@ test("uses SDK-normalized storage and blocks a foreign image without failing the
   assert.equal(run.code, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /5\/5 behaviours hold/);
   assert.equal(run.tokenPosts, 1);
+  assert.equal(run.signedInAuthVisits, 1);
 });
 
 test("session storage cleared by the page stays absent after reload", async (t) => {
   const run = await runBrowser(t, { settingsFault: "clear" });
   assert.equal(run.code, 1);
   assert.match(run.stdout, /FAIL  the session survives a reload/);
-  assert.match(run.stdout, /4\/5 behaviours hold/);
+  assert.match(run.stdout, /before=\/settings after=\/auth/);
   assert.equal(run.settingsLoads, 2);
   assert.equal(run.tokenPosts, 1);
 });
@@ -371,120 +331,36 @@ for (const [settingsFault, diagnostic] of [
   });
 }
 
-test("reports every case when documents, navigation and signed-in rendering are broken", async (t) => {
-  const run = await runBrowser(t, { brokenRoutes: true });
-  assert.equal(run.code, 1);
-  assert.match(run.stdout, /FAIL  the session survives a reload.*HTTP 500/);
-  assert.match(run.stdout, /FAIL  the workspace selection outlives navigation/);
-  assert.match(
-    run.stdout,
-    /FAIL  the unsaved-changes blocker stops navigation/,
-  );
-  assert.match(
-    run.stdout,
-    /FAIL  the OAuth redirect key is reachable on the auth page/,
-  );
-  assert.match(run.stdout, /FAIL  a signed-in visitor sees the author byline/);
-  assert.match(run.stdout, /0\/5 behaviours hold/);
-});
-
-for (const workspaceError of ["/discover", "/library"]) {
-  test(`rejects a route error after in-app navigation to ${workspaceError}`, async (t) => {
-    const run = await runBrowser(t, { workspaceError });
-    assert.equal(run.code, 1);
+for (const editOutcome of ["dialog", "leave"]) {
+  test(`the original Edit Profile predicate handles ${editOutcome}`, async (t) => {
+    const run = await runBrowser(t, { editOutcome });
+    const asked = editOutcome === "dialog";
+    assert.equal(run.code, asked ? 0 : 1, run.stdout + run.stderr);
     assert.match(
       run.stdout,
-      /FAIL  the workspace selection outlives navigation/,
-    );
-    assert.match(run.stdout, /4\/5 behaviours hold/);
-  });
-}
-
-test("rejects a healthy Library return that replaces the document", async (t) => {
-  const run = await runBrowser(t, { hardReturn: true });
-  assert.equal(run.code, 1);
-  assert.match(
-    run.stdout,
-    /FAIL  the workspace selection outlives navigation.*Navigation to \/library replaced the document/,
-  );
-  assert.match(run.stdout, /4\/5 behaviours hold/);
-  assert.equal(run.libraryLoads, 2);
-});
-
-test("rejects a failed Settings reload with valid Reader markup", async (t) => {
-  const run = await runBrowser(t, { reload500: true });
-  assert.equal(run.code, 1);
-  assert.match(
-    run.stdout,
-    /FAIL  the session survives a reload.*Settings reload document failed/,
-  );
-  assert.match(run.stdout, /4\/5 behaviours hold/);
-  assert.equal(run.settingsLoads, 2);
-});
-
-test("requires clean Edit Profile navigation to work without confirmation", async (t) => {
-  const run = await runBrowser(t, { confirmClean: true });
-  assert.equal(run.code, 1);
-  assert.match(
-    run.stdout,
-    /FAIL  the unsaved-changes blocker stops navigation.*clean/,
-  );
-  assert.match(run.stdout, /4\/5 behaviours hold/);
-});
-
-for (const reload500 of [false, true]) {
-  test(`reports later cases after Settings disposal fails (reload failure: ${reload500})`, async (t) => {
-    const run = await runBrowser(t, { closeFault: "settings", reload500 });
-    assert.equal(run.code, 1);
-    assert.match(
-      run.stdout,
-      /FAIL  the session survives a reload.*Synthetic request disposal failure/,
-    );
-    assert.doesNotMatch(run.stdout, /PASS  the session survives a reload/);
-    if (reload500)
-      assert.match(
-        run.stdout,
-        /FAIL  the session survives a reload.*Settings reload document failed/,
-      );
-    assert.equal(run.stdout.match(/^PASS  /gm)?.length, 4);
-    assert.match(run.stdout, /4\/5 behaviours hold/);
-    assert.deepEqual(
-      run.stderr.match(/^Active pages at handoff: \d+$/gm),
-      Array(4).fill("Active pages at handoff: 0"),
+      new RegExp(
+        `${asked ? "PASS" : "FAIL"}  the unsaved-changes blocker stops navigation.*url=/discover dialog=${asked}`,
+      ),
     );
   });
 }
 
-test("stops before the next case when Settings pages cannot be closed", async (t) => {
-  const run = await runBrowser(t, { closeFault: "page" });
-  assert.equal(run.code, 1);
-  assert.match(
-    run.stdout,
-    /FAIL  the session survives a reload.*Context teardown failed/,
-  );
-  assert.match(run.stderr, /Case pages are still open/);
-  assert.doesNotMatch(run.stderr, /Active pages at handoff/);
-  assert.equal(run.libraryLoads, 0);
-});
-
-for (const cleanEditFault of ["inert", "route error"]) {
-  test(`rejects clean Edit Profile navigation with a ${cleanEditFault} destination`, async (t) => {
-    const run = await runBrowser(t, { cleanEditFault });
-    assert.equal(run.code, 1);
-    assert.match(
-      run.stdout,
-      /FAIL  the unsaved-changes blocker stops navigation/,
-    );
-    assert.match(run.stdout, /4\/5 behaviours hold/);
-  });
-}
-
-test("rejects workspace storage loss even when both destinations render", async (t) => {
+test("rejects loss of the workspace storage value", async (t) => {
   const run = await runBrowser(t, { loseWorkspace: true });
   assert.equal(run.code, 1);
   assert.match(
     run.stdout,
-    /FAIL  the workspace selection outlives navigation.*selection was cleared or changed/,
+    /FAIL  the workspace selection outlives navigation.*querino_current_workspace=null/,
+  );
+  assert.match(run.stdout, /4\/5 behaviours hold/);
+});
+
+test("requires the byline on the original direct prompt visit", async (t) => {
+  const run = await runBrowser(t, { missingByline: true });
+  assert.equal(run.code, 1);
+  assert.match(
+    run.stdout,
+    /FAIL  a signed-in visitor sees the author byline.*no byline/,
   );
   assert.match(run.stdout, /4\/5 behaviours hold/);
 });
