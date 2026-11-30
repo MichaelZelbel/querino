@@ -82,7 +82,7 @@ async function runBrowser(t, scenario = {}) {
 
   const preview = await serve(t, (request, response) => {
     const path = new URL(request.url, "http://127.0.0.1").pathname;
-    if (scenario.authNavigationFails && path === "/auth") {
+    if (path === scenario.dropRoute) {
       request.socket.destroy();
       return;
     }
@@ -223,6 +223,13 @@ async function runBrowser(t, scenario = {}) {
         const browser = await launch(...args);
         const newContext = browser.newContext.bind(browser);
         const fault = ${JSON.stringify(scenario.closeFault)};
+        if (fault === "signed-in-and-browser") {
+          const close = browser.close.bind(browser);
+          browser.close = async (...args) => {
+            await close(...args);
+            throw new Error("Synthetic browser close failure");
+          };
+        }
         let faultedContext;
         browser.newContext = async options => {
           if (faultedContext) {
@@ -335,14 +342,19 @@ for (const [settingsFault, diagnostic] of [
   });
 }
 
-for (const settingsFault of ["socket", undefined]) {
-  test(`reports an auth navigation failure ${settingsFault ? "with" : "without"} WebSocket refusals`, async (t) => {
+for (const [label, settingsFault, closeFault] of [
+  ["with WebSocket refusals", "socket"],
+  ["without WebSocket refusals"],
+  ["when both teardown steps fail", "socket", "signed-in-and-browser"],
+]) {
+  test(`reports an auth navigation failure ${label}`, async (t) => {
     const run = await runBrowser(t, {
       settingsFault,
-      authNavigationFails: true,
+      dropRoute: "/auth",
+      closeFault,
     });
     assert.equal(run.code, 1, run.stdout + run.stderr);
-    const [diagnostics, ...errors] = run.stderr.split("\n");
+    const [diagnostics, navigationError] = run.stderr.split("\n");
     const callback = settingsFault ? "ran" : "not reached";
     const refusals = settingsFault ? 2 : 0;
     assert.equal(
@@ -351,11 +363,41 @@ for (const settingsFault of ["socket", undefined]) {
       run.stderr,
     );
     if (settingsFault) {
-      assert.equal(errors.shift(), "Blocked a browser WebSocket connection.");
+      assert.match(run.stderr, /^Blocked a browser WebSocket connection\.$/m);
     } else {
       assert.doesNotMatch(run.stderr, /Blocked a browser WebSocket connection/);
     }
-    assert.match(errors[0], /page\.goto: .*\/auth\?redirect=\/settings/);
+    assert.match(navigationError, /page\.goto: .*\/auth\?redirect=\/settings/);
+    if (closeFault) {
+      assert.match(
+        run.stderr,
+        /Signed-in context teardown failed: Synthetic request disposal failure/,
+      );
+      assert.match(
+        run.stderr,
+        /Browser teardown failed: Synthetic browser close failure/,
+      );
+    }
+    assert.equal(run.tokenPosts, 1);
+    assert.equal(run.foreignRequests, 0);
+  });
+}
+
+for (const [dropRoute, authOutcome] of [
+  ["/settings", "not reached"],
+  [promptPath, "completed"],
+]) {
+  test(`reports auth navigation as ${authOutcome} after ${dropRoute} fails`, async (t) => {
+    const run = await runBrowser(t, { dropRoute });
+    assert.equal(run.code, 1, run.stdout + run.stderr);
+    const [diagnostics, navigationError] = run.stderr.split("\n");
+    assert.equal(
+      diagnostics,
+      `WebSocket callback: not reached; WebSocket refusals: 0; auth navigation: ${authOutcome}`,
+      run.stderr,
+    );
+    assert.match(navigationError, /^page\.goto:/);
+    assert.ok(navigationError.endsWith(dropRoute), run.stderr);
     assert.equal(run.tokenPosts, 1);
     assert.equal(run.foreignRequests, 0);
   });

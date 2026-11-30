@@ -369,6 +369,11 @@ async function checkBehaviours(ctx, BASE, diagnostics) {
   return failed.length === 0;
 }
 
+function reportFailure(message) {
+  console.error(message);
+  process.exitCode = 1;
+}
+
 try {
   const copy = loadCopy();
   const base = previewOrigin();
@@ -402,15 +407,22 @@ try {
       console.error(
         `WebSocket callback: ${webSocketRefusals ? "ran" : "not reached"}; WebSocket refusals: ${webSocketRefusals}; auth navigation: ${authNavigation}`,
       );
-      throw error;
+      reportFailure(error.message);
     } finally {
       for (const violation of violations) console.error(violation);
-      await restriction.close();
+      try {
+        await restriction.close();
+      } catch (error) {
+        reportFailure(`Signed-in context teardown failed: ${error.message}`);
+      }
     }
   } finally {
-    await browser.close();
+    try {
+      await browser.close();
+    } catch (error) {
+      reportFailure(`Browser teardown failed: ${error.message}`);
+    }
   }
 } catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+  reportFailure(error.message);
 }
