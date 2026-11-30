@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const copySetup =
   "Run harness/test-copy.sh up and load harness/test-copy.sh env.";
+const webSocketViolation = "Blocked a browser WebSocket connection.";
 
 function copyInput(name) {
   const variable = `QUERINO_TEST_COPY_${name}`;
@@ -60,6 +61,10 @@ function isRestProbe(request) {
 async function restrictRequests(ctx, origins, violations, abortProbe = false) {
   let closing = false;
 
+  function recordViolation(message) {
+    violations.set(message, (violations.get(message) ?? 0) + 1);
+  }
+
   async function untilClosing(handle, request) {
     try {
       await handle(request);
@@ -76,7 +81,7 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
       // Decorative assets can be hosted elsewhere. Block them too, but fail on
       // requests that can drive the app or its APIs outside the copy.
       if (!["image", "font", "media"].includes(request.resourceType())) {
-        violations.add("Blocked an out-of-copy browser request.");
+        recordViolation("Blocked an out-of-copy browser request.");
       }
       return route.abort();
     }
@@ -88,7 +93,7 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
     if (!response) return route.abort();
     try {
       if (response.status() >= 300 && response.status() < 400) {
-        violations.add("Blocked a browser redirect.");
+        recordViolation("Blocked a browser redirect.");
         return await route.abort();
       }
       await route.fulfill({ response });
@@ -102,7 +107,7 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
   // The isolated copy does not run Realtime.
   await ctx.routeWebSocket("**/*", (socket) =>
     untilClosing(async (socket) => {
-      violations.add("Blocked a browser WebSocket connection.");
+      recordViolation(webSocketViolation);
       await socket.close();
     }, socket),
   );
@@ -118,7 +123,7 @@ async function verifyPreview(browser, base, { api, anonKey }) {
   const rebuild =
     "Rebuild and restart the preview with the current test-copy exports.";
   const unverified = `Preview configuration could not be verified. ${rebuild}`;
-  const violations = new Set();
+  const violations = new Map();
   const close = await restrictRequests(ctx, [base], violations, true);
   let refusal;
   try {
@@ -200,7 +205,7 @@ async function signIn({ api, anonKey, email, password }) {
   return Array.from(storage, ([name, value]) => ({ name, value }));
 }
 
-async function checkBehaviours(ctx, BASE) {
+async function checkBehaviours(ctx, BASE, diagnostics) {
   const results = [];
   const check = (name, ok, detail = "") => {
     results.push({ name, ok, detail });
@@ -313,9 +318,11 @@ async function checkBehaviours(ctx, BASE) {
   // 4. The OAuth round trip parks its destination where it can find it again.
   {
     const page = await ctx.newPage();
+    diagnostics.authNavigation = "started";
     await page.goto(`${BASE}/auth?redirect=/settings`, {
       waitUntil: "networkidle",
     });
+    diagnostics.authNavigation = "completed";
     await page.waitForTimeout(1200);
     // storeRedirectPath writes querino_redirect_path before handing off to the provider.
     const wrote = await page.evaluate(() => {
@@ -360,6 +367,11 @@ async function checkBehaviours(ctx, BASE) {
   return failed.length === 0;
 }
 
+function reportFailure(message) {
+  console.error(message);
+  process.exitCode = 1;
+}
+
 try {
   const copy = loadCopy();
   const base = previewOrigin();
@@ -369,24 +381,42 @@ try {
     await verifyPreview(browser, base, copy);
     const localStorage = await signIn(copy);
     localStorage.push({ name: "querino-consent", value: "essential" });
-    const violations = new Set();
+    const violations = new Map();
     const ctx = await browser.newContext({
       serviceWorkers: "block",
       viewport: { width: 1440, height: 900 },
       storageState: { cookies: [], origins: [{ origin: base, localStorage }] },
     });
     const close = await restrictRequests(ctx, [base, copy.api], violations);
+    const diagnostics = { authNavigation: "not reached" };
     try {
-      const passed = await checkBehaviours(ctx, base);
-      for (const violation of violations) console.error(violation);
+      const passed = await checkBehaviours(ctx, base, diagnostics);
       process.exitCode = passed && !violations.size ? 0 : 1;
+    } catch (error) {
+      const webSocketRefusals = violations.get(webSocketViolation) ?? 0;
+      const authNavigation =
+        diagnostics.authNavigation === "started"
+          ? "rejected"
+          : diagnostics.authNavigation;
+      console.error(
+        `WebSocket callback: ${webSocketRefusals ? "ran" : "not reached"}; WebSocket refusals: ${webSocketRefusals}; auth navigation: ${authNavigation}`,
+      );
+      reportFailure(error.message);
     } finally {
-      await close();
+      for (const violation of violations.keys()) console.error(violation);
+      try {
+        await close();
+      } catch (error) {
+        reportFailure(`Signed-in context teardown failed: ${error.message}`);
+      }
     }
   } finally {
-    await browser.close();
+    try {
+      await browser.close();
+    } catch (error) {
+      reportFailure(`Browser teardown failed: ${error.message}`);
+    }
   }
 } catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+  reportFailure(error.message);
 }
