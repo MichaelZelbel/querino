@@ -34,10 +34,10 @@
 
 import { chromium } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { clearTimeout, setTimeout } from "node:timers";
+import { clearTimeout, setImmediate, setTimeout } from "node:timers";
 import { format } from "node:util";
 
 const args = process.argv.slice(2);
@@ -137,18 +137,37 @@ async function tabWaitScreenshot(page, caseName) {
     type: "png",
     timeout: DIAGNOSTIC_TIMEOUT,
   });
-  const dir = shotDir ?? (await mkdtemp(join(tmpdir(), "insights-tab-")));
-  await mkdir(dir, { recursive: true });
-  const path = resolve(dir, `missing-tab-${caseName}.png`);
-  const staging = await mkdtemp(join(dir, ".capture-"));
+  if (shotDir) await mkdir(shotDir, { recursive: true });
+  const dir = await mkdtemp(
+    resolve(shotDir ?? tmpdir(), `missing-tab-${caseName}-`),
+  );
+  const path = join(dir, "screenshot.png");
   try {
-    const file = join(staging, "screenshot.png");
-    await writeFile(file, image, { flag: "wx" });
-    await rename(file, path);
-  } finally {
-    await rm(staging, { recursive: true, force: true });
+    await writeFile(path, image, { flag: "wx" });
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true });
+    throw error;
   }
   return path;
+}
+
+function writeRecord(stream, record) {
+  return new Promise((resolve, reject) => {
+    const ignoreErrorEvent = () => {};
+    stream.on("error", ignoreErrorEvent);
+    stream.write(record + "\n", (error) => {
+      if (error) {
+        // Writable can emit the same error after invoking the write callback.
+        setImmediate(() => {
+          stream.off("error", ignoreErrorEvent);
+          reject(error);
+        });
+      } else {
+        stream.off("error", ignoreErrorEvent);
+        resolve();
+      }
+    });
+  });
 }
 
 // Runs in the page: the tab's box and every readable or clickable box it overlaps.
@@ -440,11 +459,11 @@ try {
             `Network request failures ${JSON.stringify(failedRequests)}`,
             `FAIL ${where}: no AI Insights tab shown (signed in?)`,
           ].join("\n");
-          await new Promise((resolve, reject) => {
-            process.stderr.write(record + "\n", (error) =>
-              error ? reject(error) : resolve(),
-            );
-          });
+          try {
+            await writeRecord(process.stderr, record);
+          } catch {
+            await writeRecord(process.stdout, record);
+          }
           await page.close();
           continue;
         }

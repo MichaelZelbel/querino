@@ -27,6 +27,7 @@ chromium.launch = async (options) => {
               await Promise.all([waiting, page.close()]);
               return;
             }
+            if (pathname === "/fast-missing") return waitFor({ timeout: 100 });
             if (pathname !== "/stalled") return waitFor(options);
             try {
               await waitFor({ timeout: 100 });

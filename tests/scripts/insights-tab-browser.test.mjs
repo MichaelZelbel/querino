@@ -1,11 +1,20 @@
-// Run with Chromium and mkfifo available: node --test tests/scripts/insights-tab-browser.test.mjs
+// Run on Linux with Chromium and mkfifo: node --test tests/scripts/insights-tab-browser.test.mjs
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  lstat,
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  symlink,
+} from "node:fs/promises";
 import { createServer } from "node:http";
+import { createConnection, createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -24,8 +33,8 @@ const controls = [
   ["PromptKit", "/prompt-kits/fixture/edit"],
 ];
 
-test("each production Author edit button has the diagnostic marker", async () => {
-  for (const [page, href] of controls) {
+for (const [page, href] of controls) {
+  test(`${page}Detail Author edit button has the diagnostic marker`, async () => {
     const source = await readFile(
       new URL(`../../src/pages/${page}Detail.tsx`, import.meta.url),
       "utf8",
@@ -34,12 +43,12 @@ test("each production Author edit button has the diagnostic marker", async () =>
     assert.match(
       source,
       new RegExp(
-        `<Link to=\\{\`/${route}/[^>]+/edit\`\\}>\\s*<Button\\b[^>]*\\bdata-author-edit=""`,
+        `<Link to=\\{\`/${route}/[^>]+/edit\`\\}>\\s*<Button\\b[^>]*\\sdata-author-edit=""`,
       ),
       `${page}Detail primary edit button`,
     );
-  }
-});
+  });
+}
 
 function serveFixture(request, response) {
   const { pathname } = new URL(request.url, "http://127.0.0.1");
@@ -77,12 +86,16 @@ async function fixtureOrigin(t, handler = serveFixture) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-function runVerifier(origin, pages, args = []) {
+function runVerifier(
+  origin,
+  pages,
+  { args = [], stderrFull = false, tempDir } = {},
+) {
   return spawn(
     "sh",
     [
       "-c",
-      'exec "$@" 2>&1',
+      stderrFull ? 'exec "$@" 2>/dev/full' : 'exec "$@" 2>&1',
       "sh",
       process.execPath,
       "--import",
@@ -101,6 +114,7 @@ function runVerifier(origin, pages, args = []) {
         QUERINO_TEST_COPY_AUTHOR_EMAIL: "fixture@example.invalid",
         QUERINO_TEST_COPY_AUTHOR_PASSWORD: "fixture",
         PAGES: pages,
+        ...(tempDir === undefined ? {} : { TMPDIR: tempDir }),
       },
     },
   );
@@ -126,28 +140,34 @@ test("a rejected Insights wait records case-owned evidence before FAIL", async (
   const child = runVerifier(
     origin,
     "/previous,/stalled,/closed,/missing,/drop",
-    ["--shots", dir],
+    { args: ["--shots", dir] },
   );
   const closed = once(child, "close");
   // Leave the merged pipe unread until capture is published and the write can block.
+  const capture = "missing-tab-375-light-4";
+  async function hasCapture() {
+    const entry = (await readdir(dir, { withFileTypes: true })).find(
+      (entry) => entry.isDirectory() && entry.name.startsWith(capture + "-"),
+    );
+    return (
+      entry && (await readdir(join(dir, entry.name))).includes("screenshot.png")
+    );
+  }
   const deadline = Date.now() + 35_000;
   while (
-    !(await lstat(screenshot)).isFile() &&
+    !(await hasCapture()) &&
     Date.now() < deadline &&
     child.exitCode === null
   ) {
     await setTimeout(50);
   }
-  const published = (await lstat(screenshot)).isFile();
+  const published = await hasCapture();
   await setTimeout(500);
   const traversedBeforeDrain = dropped;
   const raw = await readOutput(child);
   const [code, signal] = await closed;
   const payload = "p".repeat(2 * 1024 * 1024);
-  assert.ok(
-    published,
-    "the screenshot must replace the FIFO with a regular PNG",
-  );
+  assert.ok(published, "the screenshot must be saved alongside the FIFO");
   assert.equal(
     traversedBeforeDrain,
     false,
@@ -188,11 +208,9 @@ test("a rejected Insights wait records case-owned evidence before FAIL", async (
     /^Network request failures .*"method":"GET".*\/capture-request.*net::ERR_FAILED/m,
   );
   assert.doesNotMatch(missing, /previous-case-request/);
-  assert.match(missing, /^Failure screenshot .*missing-tab-375-light-4\.png$/m);
-  const png = await readFile(screenshot);
-  assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-  assert.equal(png.readUInt32BE(16), 750);
-  assert.equal(png.readUInt32BE(20), 1600);
+  const [pngPath] = await assertScreenshots(missing, 1);
+  assert.equal(dirname(dirname(pngPath)), dir);
+  assert.ok((await lstat(screenshot)).isFIFO());
   assert.match(
     missing,
     /Network request failures [^\n]+\nFAIL \/missing 375px light:/,
@@ -224,4 +242,101 @@ test("a rejected wait leaves completed traversal with exit 1", async (t) => {
   assert.equal([...output.matchAll(/^FAIL \/closed /gm)].length, 4, output);
   assert.equal(code, 1, output);
   assert.match(output, /^4 overlap\(s\) in \d+ measurements$/m);
+});
+
+async function assertScreenshots(output, count) {
+  const captures = [
+    ...output.matchAll(
+      /^Failure screenshot ([^\n]+\.png)\n(?:[^\n]*\n)*?^FAIL ([^\n]+)$/gm,
+    ),
+  ];
+  assert.equal(captures.length, count, output);
+  for (const [, path, failure] of captures) {
+    const png = await readFile(path);
+    assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(png.readUInt32BE(16), failure.includes("414px") ? 828 : 750);
+    assert.equal(png.readUInt32BE(20), 1600);
+  }
+  return captures.map(([, path]) => path);
+}
+
+test("failure captures preserve existing screenshot entries", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "insights-collisions-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const [directoryLink, fileLink, danglingLink, socketPath] = [
+    "375-light",
+    "414-light",
+    "375-dark",
+    "414-dark",
+  ].map((variant) => join(dir, `missing-tab-${variant}-1.png`));
+  await symlink(dir, directoryLink);
+  await symlink(verifier, fileLink);
+  await symlink(join(dir, "absent"), danglingLink);
+  const listener = createSocketServer((connection) => connection.end());
+  listener.listen(socketPath);
+  await once(listener, "listening");
+  t.after(() => new Promise((resolve) => listener.close(resolve)));
+  const origin = await fixtureOrigin(t);
+  const child = runVerifier(origin, "/fast-missing", {
+    args: ["--shots", dir],
+  });
+  const closed = once(child, "close");
+  const output = await readOutput(child);
+  assert.deepEqual(await closed, [1, null], output);
+  assert.equal(await readlink(directoryLink), dir);
+  assert.equal(await readlink(fileLink), verifier);
+  assert.equal(await readlink(danglingLink), join(dir, "absent"));
+  const client = createConnection(socketPath);
+  await once(client, "close");
+  for (const path of await assertScreenshots(output, 4)) {
+    assert.equal(dirname(dirname(path)), dir);
+  }
+});
+
+test("an unusable screenshot directory reports the save error before FAIL", async (t) => {
+  const origin = await fixtureOrigin(t);
+  const child = runVerifier(origin, "/fast-missing", {
+    args: ["--shots", verifier],
+  });
+  const closed = once(child, "close");
+  const output = await readOutput(child);
+  assert.deepEqual(await closed, [1, null], output);
+  assert.equal(
+    [
+      ...output.matchAll(
+        /^Failure screenshot .*EEXIST[\s\S]*?^Browser errors [^\n]*\nNetwork request failures [^\n]*\nFAIL \/fast-missing /gm,
+      ),
+    ].length,
+    4,
+    output,
+  );
+});
+
+test("live fallback PNGs and case traversal survive a failed stderr sink", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "insights-fallback-test-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const origin = await fixtureOrigin(t);
+  const child = runVerifier(origin, "/fast-missing,/previous", {
+    stderrFull: true,
+    tempDir,
+  });
+  const closed = once(child, "close");
+  const output = await readOutput(child);
+  assert.deepEqual(await closed, [1, null], output);
+  assert.equal(
+    [...output.matchAll(/^Initial tab wait rejected for \/fast-missing /gm)]
+      .length,
+    4,
+    output,
+  );
+  assert.equal(
+    [...output.matchAll(/^FAIL \/fast-missing /gm)].length,
+    4,
+    output,
+  );
+  assert.match(output, /^checked \/previous 414px dark after open and close:/m);
+  assert.match(output, /^4 overlap\(s\) in 16 measurements$/m);
+  for (const path of await assertScreenshots(output, 4)) {
+    assert.equal(dirname(dirname(path)), tempDir);
+  }
 });
