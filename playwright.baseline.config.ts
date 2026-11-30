@@ -29,7 +29,6 @@ export default defineConfig({
     // defaultTheme is "system" (next-themes), so the OS preference decides light vs
     // dark. Pin it, or the baseline changes with whoever runs it.
     colorScheme: "light",
-    contextOptions: { reducedMotion: "reduce" },
     ...devices["Desktop Chrome"],
   },
 

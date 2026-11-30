@@ -1,7 +1,6 @@
 import { ReactNode, useState } from "react";
 import { NavLink } from "@/components/NavLink";
-import { useMatch } from "@tanstack/react-router";
-import { Navigate } from "@/lib/router-compat";
+import { useLocation, Navigate } from "@/lib/router-compat";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useUserRole } from "@/hooks/useUserRole";
 import {
@@ -93,10 +92,7 @@ export function BlogAdminLayout({
   title,
   actions,
 }: BlogAdminLayoutProps) {
-  const pathname = useMatch({
-    strict: false,
-    select: (match) => match.pathname.replace(/\/$/, ""),
-  });
+  const location = useLocation();
   const { user, loading: authLoading } = useAuthContext();
   const { role, isLoading: roleLoading } = useUserRole();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -113,7 +109,10 @@ export function BlogAdminLayout({
     // The sign-in page reads ?redirect=, not router state, so this is what
     // brings an admin back here after signing in.
     return (
-      <Navigate to={`/auth?redirect=${encodeURIComponent(pathname)}`} replace />
+      <Navigate
+        to={`/auth?redirect=${encodeURIComponent(location.pathname)}`}
+        replace
+      />
     );
   }
 

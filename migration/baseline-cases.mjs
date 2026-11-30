@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
  * @typedef { { kind: "capture", status: number }
  * | { kind: "fixture", heading: string }
  * | { kind: "page", status: number, heading: string }
- * | { kind: "redirect", path: string, returnTo: string | null }
+ * | { kind: "redirect", path: string, returnTo?: string | null, returnPath?: string }
  * | { kind: "message", text: string, signIn?: string } } Expected
  * @typedef {{ route: string, url: string, name: string, data: string, guard: string, expected: Expected }} Entry
  * @typedef {{path: string, guard: string, catchAll: boolean}} CatalogRoute
@@ -55,8 +55,31 @@ const misses = {
   "/blog/tag/:slug": ["baseline-no-tag", 200, "Tag not found"],
 };
 
-/** @type {Record<string, string>} */
+/** @type {Record<string, [sample: string, data: string]>} */
 const guardSamples = {
+  "/prompts/:slug/edit": [
+    "conduct-a-project-premortem-and-plan-revision",
+    "sitemap",
+  ],
+  "/library/:slug/edit": [
+    "conduct-a-project-premortem-and-plan-revision",
+    "sitemap",
+  ],
+  "/library/:slug/versions": [
+    "conduct-a-project-premortem-and-plan-revision",
+    "sitemap",
+  ],
+  "/skills/:slug/edit": ["anti-hallucination-reasoning-protocol", "sitemap"],
+  "/workflows/:slug/edit": ["create-validation-workflow", "sitemap"],
+  "/prompt-kits/:slug/edit": ["baseline-no-public-kit", "synthetic"],
+  "/collections/:id/edit": [missingId, "synthetic"],
+  "/team/:id/settings": [missingId, "synthetic"],
+  "/team/:id/activity": [missingId, "synthetic"],
+  "/blog/admin/posts/:id/edit": [missingId, "synthetic"],
+};
+
+/** @type {Record<string, string>} */
+const fixtureGuardSamples = {
   "/prompts/:slug/edit": prompt,
   "/library/:slug/edit": prompt,
   "/library/:slug/versions": prompt,
@@ -64,14 +87,13 @@ const guardSamples = {
   "/workflows/:slug/edit": workflow,
   "/prompt-kits/:slug/edit": kit,
   "/collections/:id/edit": collection,
-  "/team/:id/settings": missingId,
-  "/team/:id/activity": missingId,
-  "/blog/admin/posts/:id/edit": missingId,
 };
+
+const mixedCaseHandoff =
+  "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill";
 
 const returnToRequestedRoute = new Set([
   "/admin",
-  "/create-from-menerio",
   "/settings",
   "/library",
   "/collections/new",
@@ -88,17 +110,24 @@ const returnToRequestedRoute = new Set([
   "/skills/:slug/edit",
   "/team/:id/settings",
   "/workflows/:slug/edit",
-  "/blog/admin",
-  "/blog/admin/categories",
-  "/blog/admin/media",
-  "/blog/admin/tags",
-  "/blog/admin/posts",
-  "/blog/admin/posts/new",
-  "/blog/admin/posts/:id/edit",
 ]);
 
 /** @type {Record<string, Expected>} */
 const otherGuards = {
+  // Main reaches sign-in from these routes, but rewrites the return query
+  // again while the source component is still mounted.
+  "/create-from-menerio": {
+    kind: "redirect",
+    path: "/auth",
+    returnPath: "/create-from-menerio",
+  },
+  "/blog/admin": { kind: "redirect", path: "/auth" },
+  "/blog/admin/categories": { kind: "redirect", path: "/auth" },
+  "/blog/admin/media": { kind: "redirect", path: "/auth" },
+  "/blog/admin/tags": { kind: "redirect", path: "/auth" },
+  "/blog/admin/posts": { kind: "redirect", path: "/auth" },
+  "/blog/admin/posts/new": { kind: "redirect", path: "/auth" },
+  "/blog/admin/posts/:id/edit": { kind: "redirect", path: "/auth" },
   "/dashboard": { kind: "redirect", path: "/auth", returnTo: "/library" },
   "/team/:id/activity": { kind: "redirect", path: "/auth", returnTo: null },
   "/collections/:id/edit": {
@@ -123,6 +152,16 @@ function sampleUrl(route, sample) {
     assert(sample, `Missing sample for ${route}`);
     return encodeURIComponent(sample);
   });
+}
+
+/** @param {string} route @param {string} url @param {string} guard @returns {Expected} */
+function expectedOutcome(route, url, guard) {
+  if (otherGuards[route]) return otherGuards[route];
+  if (returnToRequestedRoute.has(route)) {
+    return { kind: "redirect", path: "/auth", returnTo: url };
+  }
+  assert.equal(guard, "public", `Missing guard outcome for ${route}`);
+  return { kind: "capture", status: 200 };
 }
 
 /** @param {CatalogRoute[]} routes @returns {Entry[]} */
@@ -178,32 +217,39 @@ export function buildBaselineCases(routes) {
     }
     if (fixture || miss) continue;
 
-    const sample = guardSamples[route];
-    const url =
-      route === "/create-from-menerio"
-        ? "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill"
-        : sampleUrl(route, sample);
-    const expected =
-      otherGuards[route] ??
-      (returnToRequestedRoute.has(route)
-        ? /** @type {const} */ ({
-            kind: "redirect",
-            path: "/auth",
-            returnTo: url,
-          })
-        : /** @type {const} */ ({ kind: "capture", status: 200 }));
-    assert(
-      expected.kind !== "capture" || guard === "public",
-      `Missing guard outcome for ${route}`,
-    );
+    const [sample, data] = guardSamples[route] ?? [undefined, "static"];
+    const url = sampleUrl(route, sample);
     entries.push({
       route,
       url,
       guard,
       name,
-      expected,
-      data: sample === missingId ? "synthetic" : sample ? "fixture" : "static",
+      data,
+      expected: expectedOutcome(route, url, guard),
     });
+
+    const guardFixture = fixtureGuardSamples[route];
+    if (guardFixture) {
+      const fixtureUrl = sampleUrl(route, guardFixture);
+      entries.push({
+        route,
+        url: fixtureUrl,
+        guard,
+        name: `${name}_fixture`,
+        data: "fixture",
+        expected: expectedOutcome(route, fixtureUrl, guard),
+      });
+    }
+    if (route === "/create-from-menerio") {
+      entries.push({
+        route,
+        url: mixedCaseHandoff,
+        guard,
+        name: `${name}_mixed_case`,
+        data: "synthetic",
+        expected: expectedOutcome(route, mixedCaseHandoff, guard),
+      });
+    }
   }
 
   entries.push(

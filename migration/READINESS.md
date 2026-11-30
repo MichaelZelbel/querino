@@ -71,7 +71,7 @@ Everything lives in `migration/`.
 | `baseline-v2/` | **the migration diffs against this.** 106 screenshots taken after the outage fix and after author bylines were restored, so they show the site as it now is |
 | `baseline/` | the original 106, taken while the public surface was down. Kept for the record |
 | `after-prep/` | the same 106 again; with `baseline` it is the pair that proves the preparation changed nothing |
-| `seo-inventory.json` / `.md` | historical metadata pair from 53 route patterns. A fresh inventory records 56 browser cases, including separate success and miss cases for three patterns |
+| `seo-inventory.json` / `.md` | historical metadata pair from 53 route patterns. A fresh inventory records 64 browser cases, including separate success and miss cases and additional anonymous guard samples |
 | `ssr-scan.json` | all 146 browser-global occurrences, classified by when they run |
 | `baseline-checks.md` | build, tsc, lint and test output before anything changed |
 | `URGENT-public-pages-are-404.md` | the outage |
@@ -120,8 +120,9 @@ env -u SHOT_BASE_URL SHOT_DIR="$shot_dir" npx playwright test --config=playwrigh
 node migration/compare-shots.mjs baseline-v2 "$shot_dir"
 ```
 
-Expect six additional filenames and zero removals. Both viewports now include
-`collections_id_fixture`, `prompt-kits_slug_fixture` and `u_username_fixture`.
+Expect 22 additional filenames and zero removals. Each viewport adds three public
+detail fixtures, seven fixture-based edit or version URLs and the mixed-case
+Menerio handoff. The original guard URLs keep their historical filenames.
 The comparator exits 1 for the additions even if every shared image matches.
 Review the shared-image differences separately.
 
@@ -136,7 +137,11 @@ env -u SHOT_BASE_URL npx playwright test --config=playwright.baseline.config.ts 
 git diff -- migration/seo-inventory.json migration/seo-inventory.md
 ```
 
-The baselines assert anonymous guard outcomes. Use
+The baselines assert anonymous guard outcomes, including exact sign-in return
+values where the app provides them. For Menerio they assert the return pathname
+because the return query grows nested redirect parameters on main. The blog
+admin routes verify arrival at sign-in because main rewrites their return to
+`/auth`. Use
 [routing-auth-contract.md](routing-auth-contract.md) for the signed-in checks and
 the full sign-in round trip.
 

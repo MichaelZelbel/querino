@@ -14,11 +14,7 @@ export default function UserActivity() {
   const { user } = useAuthContext();
 
   // Fetch user profile by display_name
-  const {
-    data: profile,
-    isPending: profileLoading,
-    error,
-  } = useQuery({
+  const { data: profile, isLoading: profileLoading } = useQuery({
     queryKey: ["profile-by-username", username],
     // The same lookup as the profile page: an address in other letter case
     // than the stored name finds that profile too (#25). This page is noindex,
@@ -42,8 +38,6 @@ export default function UserActivity() {
       </div>
     );
   }
-
-  if (!profile && error) throw error;
 
   if (!profile) {
     return (

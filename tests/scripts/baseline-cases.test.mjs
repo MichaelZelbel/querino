@@ -113,11 +113,57 @@ test("regeneration preserves the selected fixtures, deliberate misses and direct
   });
   const handoff =
     "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill";
-  assert.deepEqual(outcome(handoff), {
-    kind: "redirect",
-    path: "/auth",
-    returnTo: handoff,
-  });
+  for (const url of ["/create-from-menerio", handoff]) {
+    assert.deepEqual(
+      outcome(url),
+      {
+        kind: "redirect",
+        path: "/auth",
+        returnPath: "/create-from-menerio",
+      },
+      url,
+    );
+  }
+
+  for (const url of [
+    "/prompts/conduct-a-project-premortem-and-plan-revision/edit",
+    "/library/conduct-a-project-premortem-and-plan-revision/edit",
+    "/library/conduct-a-project-premortem-and-plan-revision/versions",
+    "/skills/anti-hallucination-reasoning-protocol/edit",
+    "/workflows/create-validation-workflow/edit",
+    "/prompt-kits/baseline-no-public-kit/edit",
+    "/prompts/summarise-a-meeting-transcript/edit",
+    "/library/summarise-a-meeting-transcript/edit",
+    "/library/summarise-a-meeting-transcript/versions",
+    "/skills/review-a-pull-request-for-risky-changes/edit",
+    "/workflows/weekly-research-digest/edit",
+    "/prompt-kits/launch-week-prompt-kit/edit",
+  ]) {
+    assert.deepEqual(
+      outcome(url),
+      {
+        kind: "redirect",
+        path: "/auth",
+        returnTo: url,
+      },
+      url,
+    );
+  }
+  for (const id of [
+    "00000000-0000-0000-0000-000000000000",
+    "0b000000-0000-4000-a000-000000000501",
+  ]) {
+    const url = `/collections/${id}/edit`;
+    assert.deepEqual(
+      outcome(url),
+      {
+        kind: "redirect",
+        path: "/collections",
+        returnTo: null,
+      },
+      url,
+    );
+  }
   assert.deepEqual(outcome("/__tokens"), { kind: "capture", status: 404 });
 });
 

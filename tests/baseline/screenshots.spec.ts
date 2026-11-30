@@ -42,8 +42,7 @@ for (const vp of VIEWPORTS) {
             /* fonts blocked or offline: photograph the fallback rather than fail */
           });
 
-        // Freeze anything still moving. reducedMotion already suppresses most of it;
-        // this also stops the caret and the lazy-route spinner mid-frame.
+        // Freeze CSS motion and hide the caret just before taking the screenshot.
         await page.addStyleTag({
           content: `*, *::before, *::after {
             animation: none !important;

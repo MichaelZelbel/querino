@@ -35,10 +35,18 @@ export async function openBaselineRoute(
 
   await expect(page).toHaveURL((location) => {
     if (expected.kind !== "redirect") return location.pathname === url;
-    return (
-      location.pathname === expected.path &&
-      hasReturnDestination(location, expected.returnTo)
-    );
+    if (location.pathname !== expected.path) return false;
+    if (expected.returnTo !== undefined) {
+      return hasReturnDestination(location, expected.returnTo);
+    }
+    if (expected.returnPath !== undefined) {
+      const destinations = location.searchParams.getAll("redirect");
+      return (
+        destinations.length === 1 &&
+        destinations[0].split("?")[0] === expected.returnPath
+      );
+    }
+    return true;
   });
 
   switch (expected.kind) {

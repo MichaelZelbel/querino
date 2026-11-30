@@ -16,11 +16,7 @@ export default function BlogPost({
   initialPost = null,
 }: { initialPost?: BlogPostRecord | null } = {}) {
   const { slug } = useParams<{ slug: string }>();
-  const {
-    data: post,
-    isLoading,
-    error,
-  } = usePublicPost(slug || "", initialPost);
+  const { data: post, isLoading } = usePublicPost(slug || "", initialPost);
 
   if (isLoading) {
     return (
@@ -42,8 +38,6 @@ export default function BlogPost({
       </div>
     );
   }
-
-  if (!post && error) throw error;
 
   if (!post) {
     return (

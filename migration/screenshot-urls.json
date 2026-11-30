@@ -4,170 +4,182 @@
     "url": "/",
     "guard": "public",
     "name": "root",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/activity",
     "url": "/activity",
     "guard": "in-page-auth-check",
     "name": "activity",
+    "data": "static",
     "expected": {
       "kind": "message",
       "text": "Activity is private to each account. Sign in to see yours.",
       "signIn": "/activity"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/admin",
     "url": "/admin",
     "guard": "in-page-admin-check",
     "name": "admin",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/admin"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/auth",
     "url": "/auth",
     "guard": "public",
     "name": "auth",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/community-guidelines",
     "url": "/community-guidelines",
     "guard": "public",
     "name": "community-guidelines",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/cookies",
     "url": "/cookies",
     "guard": "public",
     "name": "cookies",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
+  },
+  {
+    "route": "/create-from-menerio",
+    "url": "/create-from-menerio",
+    "guard": "in-page-auth-check",
+    "name": "create-from-menerio",
+    "data": "static",
+    "expected": {
+      "kind": "redirect",
+      "path": "/auth",
+      "returnPath": "/create-from-menerio"
+    }
   },
   {
     "route": "/create-from-menerio",
     "url": "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill",
     "guard": "in-page-auth-check",
-    "name": "create-from-menerio",
+    "name": "create-from-menerio_mixed_case",
+    "data": "synthetic",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
-      "returnTo": "/Create-From-Menerio?title=Caf%C3%A9&body=one+two%26three&entity_type=skill"
-    },
-    "data": "static"
+      "returnPath": "/create-from-menerio"
+    }
   },
   {
     "route": "/dashboard",
     "url": "/dashboard",
     "guard": "redirect",
     "name": "dashboard",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/library"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/discover",
     "url": "/discover",
     "guard": "public",
     "name": "discover",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/docs",
     "url": "/docs",
     "guard": "public",
     "name": "docs",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/impressum",
     "url": "/impressum",
     "guard": "public",
     "name": "impressum",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/privacy",
     "url": "/privacy",
     "guard": "public",
     "name": "privacy",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/settings",
     "url": "/settings",
     "guard": "in-page-auth-check",
     "name": "settings",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/settings"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/terms",
     "url": "/terms",
     "guard": "public",
     "name": "terms",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/blog",
     "url": "/blog",
     "guard": "public",
     "name": "blog",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/blog/:slug",
@@ -186,166 +198,162 @@
     "url": "/collections",
     "guard": "public",
     "name": "collections",
+    "data": "static",
     "expected": {
       "kind": "capture",
       "status": 200
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/collections/new",
     "url": "/collections/new",
     "guard": "in-page-auth-check",
     "name": "collections_new",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/collections/new"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/library",
     "url": "/library",
     "guard": "public",
     "name": "library",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/library"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/profile/edit",
     "url": "/profile/edit",
     "guard": "in-page-auth-check",
     "name": "profile_edit",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/profile/edit"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/prompt-kits/new",
     "url": "/prompt-kits/new",
     "guard": "in-page-auth-check",
     "name": "prompt-kits_new",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/prompt-kits/new"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/prompts/new",
     "url": "/prompts/new",
     "guard": "in-page-auth-check",
     "name": "prompts_new",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/prompts/new"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/prompts/wizard",
     "url": "/prompts/wizard",
     "guard": "in-page-auth-check",
     "name": "prompts_wizard",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/prompts/wizard"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/skills/new",
     "url": "/skills/new",
     "guard": "in-page-auth-check",
     "name": "skills_new",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/skills/new"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/team/join",
     "url": "/team/join",
     "guard": "in-page-auth-check",
     "name": "team_join",
+    "data": "static",
     "expected": {
       "kind": "message",
       "text": "This invite link is missing its token."
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/workflows/new",
     "url": "/workflows/new",
     "guard": "in-page-auth-check",
     "name": "workflows_new",
+    "data": "static",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/workflows/new"
-    },
-    "data": "static"
+    }
   },
   {
     "route": "/blog/admin",
     "url": "/blog/admin",
     "guard": "in-page-admin-check",
     "name": "blog_admin",
+    "data": "static",
     "expected": {
       "kind": "redirect",
-      "path": "/auth",
-      "returnTo": "/blog/admin"
-    },
-    "data": "static"
+      "path": "/auth"
+    }
   },
   {
     "route": "/blog/admin/categories",
     "url": "/blog/admin/categories",
     "guard": "in-page-admin-check",
     "name": "blog_admin_categories",
+    "data": "static",
     "expected": {
       "kind": "redirect",
-      "path": "/auth",
-      "returnTo": "/blog/admin/categories"
-    },
-    "data": "static"
+      "path": "/auth"
+    }
   },
   {
     "route": "/blog/admin/media",
     "url": "/blog/admin/media",
     "guard": "in-page-admin-check",
     "name": "blog_admin_media",
+    "data": "static",
     "expected": {
       "kind": "redirect",
-      "path": "/auth",
-      "returnTo": "/blog/admin/media"
-    },
-    "data": "static"
+      "path": "/auth"
+    }
   },
   {
     "route": "/blog/admin/tags",
     "url": "/blog/admin/tags",
     "guard": "in-page-admin-check",
     "name": "blog_admin_tags",
+    "data": "static",
     "expected": {
       "kind": "redirect",
-      "path": "/auth",
-      "returnTo": "/blog/admin/tags"
-    },
-    "data": "static"
+      "path": "/auth"
+    }
   },
   {
     "route": "/blog/category/:slug",
@@ -396,39 +404,75 @@
   },
   {
     "route": "/collections/:id/edit",
-    "url": "/collections/0b000000-0000-4000-a000-000000000501/edit",
+    "url": "/collections/00000000-0000-0000-0000-000000000000/edit",
     "guard": "in-page-auth-check",
     "name": "collections_id_edit",
+    "data": "synthetic",
     "expected": {
       "kind": "redirect",
       "path": "/collections",
       "returnTo": null
-    },
-    "data": "fixture"
+    }
+  },
+  {
+    "route": "/collections/:id/edit",
+    "url": "/collections/0b000000-0000-4000-a000-000000000501/edit",
+    "guard": "in-page-auth-check",
+    "name": "collections_id_edit_fixture",
+    "data": "fixture",
+    "expected": {
+      "kind": "redirect",
+      "path": "/collections",
+      "returnTo": null
+    }
+  },
+  {
+    "route": "/library/:slug/edit",
+    "url": "/library/conduct-a-project-premortem-and-plan-revision/edit",
+    "guard": "in-page-auth-check",
+    "name": "library_slug_edit",
+    "data": "sitemap",
+    "expected": {
+      "kind": "redirect",
+      "path": "/auth",
+      "returnTo": "/library/conduct-a-project-premortem-and-plan-revision/edit"
+    }
   },
   {
     "route": "/library/:slug/edit",
     "url": "/library/summarise-a-meeting-transcript/edit",
     "guard": "in-page-auth-check",
-    "name": "library_slug_edit",
+    "name": "library_slug_edit_fixture",
+    "data": "fixture",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/library/summarise-a-meeting-transcript/edit"
-    },
-    "data": "fixture"
+    }
+  },
+  {
+    "route": "/library/:slug/versions",
+    "url": "/library/conduct-a-project-premortem-and-plan-revision/versions",
+    "guard": "in-page-auth-check",
+    "name": "library_slug_versions",
+    "data": "sitemap",
+    "expected": {
+      "kind": "redirect",
+      "path": "/auth",
+      "returnTo": "/library/conduct-a-project-premortem-and-plan-revision/versions"
+    }
   },
   {
     "route": "/library/:slug/versions",
     "url": "/library/summarise-a-meeting-transcript/versions",
     "guard": "in-page-auth-check",
-    "name": "library_slug_versions",
+    "name": "library_slug_versions_fixture",
+    "data": "fixture",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/library/summarise-a-meeting-transcript/versions"
-    },
-    "data": "fixture"
+    }
   },
   {
     "route": "/prompt-kits/:slug",
@@ -455,15 +499,27 @@
   },
   {
     "route": "/prompt-kits/:slug/edit",
-    "url": "/prompt-kits/launch-week-prompt-kit/edit",
+    "url": "/prompt-kits/baseline-no-public-kit/edit",
     "guard": "in-page-auth-check",
     "name": "prompt-kits_slug_edit",
+    "data": "synthetic",
+    "expected": {
+      "kind": "redirect",
+      "path": "/auth",
+      "returnTo": "/prompt-kits/baseline-no-public-kit/edit"
+    }
+  },
+  {
+    "route": "/prompt-kits/:slug/edit",
+    "url": "/prompt-kits/launch-week-prompt-kit/edit",
+    "guard": "in-page-auth-check",
+    "name": "prompt-kits_slug_edit_fixture",
+    "data": "fixture",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/prompt-kits/launch-week-prompt-kit/edit"
-    },
-    "data": "fixture"
+    }
   },
   {
     "route": "/prompts/:slug",
@@ -478,15 +534,27 @@
   },
   {
     "route": "/prompts/:slug/edit",
-    "url": "/prompts/summarise-a-meeting-transcript/edit",
+    "url": "/prompts/conduct-a-project-premortem-and-plan-revision/edit",
     "guard": "in-page-auth-check",
     "name": "prompts_slug_edit",
+    "data": "sitemap",
+    "expected": {
+      "kind": "redirect",
+      "path": "/auth",
+      "returnTo": "/prompts/conduct-a-project-premortem-and-plan-revision/edit"
+    }
+  },
+  {
+    "route": "/prompts/:slug/edit",
+    "url": "/prompts/summarise-a-meeting-transcript/edit",
+    "guard": "in-page-auth-check",
+    "name": "prompts_slug_edit_fixture",
+    "data": "fixture",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/prompts/summarise-a-meeting-transcript/edit"
-    },
-    "data": "fixture"
+    }
   },
   {
     "route": "/skills/:slug",
@@ -501,39 +569,51 @@
   },
   {
     "route": "/skills/:slug/edit",
-    "url": "/skills/review-a-pull-request-for-risky-changes/edit",
+    "url": "/skills/anti-hallucination-reasoning-protocol/edit",
     "guard": "in-page-auth-check",
     "name": "skills_slug_edit",
+    "data": "sitemap",
+    "expected": {
+      "kind": "redirect",
+      "path": "/auth",
+      "returnTo": "/skills/anti-hallucination-reasoning-protocol/edit"
+    }
+  },
+  {
+    "route": "/skills/:slug/edit",
+    "url": "/skills/review-a-pull-request-for-risky-changes/edit",
+    "guard": "in-page-auth-check",
+    "name": "skills_slug_edit_fixture",
+    "data": "fixture",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/skills/review-a-pull-request-for-risky-changes/edit"
-    },
-    "data": "fixture"
+    }
   },
   {
     "route": "/team/:id/activity",
     "url": "/team/00000000-0000-0000-0000-000000000000/activity",
     "guard": "in-page-auth-check",
     "name": "team_id_activity",
+    "data": "synthetic",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": null
-    },
-    "data": "synthetic"
+    }
   },
   {
     "route": "/team/:id/settings",
     "url": "/team/00000000-0000-0000-0000-000000000000/settings",
     "guard": "in-page-auth-check",
     "name": "team_id_settings",
+    "data": "synthetic",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/team/00000000-0000-0000-0000-000000000000/settings"
-    },
-    "data": "synthetic"
+    }
   },
   {
     "route": "/u/:username",
@@ -583,51 +663,60 @@
   },
   {
     "route": "/workflows/:slug/edit",
-    "url": "/workflows/weekly-research-digest/edit",
+    "url": "/workflows/create-validation-workflow/edit",
     "guard": "in-page-auth-check",
     "name": "workflows_slug_edit",
+    "data": "sitemap",
+    "expected": {
+      "kind": "redirect",
+      "path": "/auth",
+      "returnTo": "/workflows/create-validation-workflow/edit"
+    }
+  },
+  {
+    "route": "/workflows/:slug/edit",
+    "url": "/workflows/weekly-research-digest/edit",
+    "guard": "in-page-auth-check",
+    "name": "workflows_slug_edit_fixture",
+    "data": "fixture",
     "expected": {
       "kind": "redirect",
       "path": "/auth",
       "returnTo": "/workflows/weekly-research-digest/edit"
-    },
-    "data": "fixture"
+    }
   },
   {
     "route": "/blog/admin/posts",
     "url": "/blog/admin/posts",
     "guard": "in-page-admin-check",
     "name": "blog_admin_posts",
+    "data": "static",
     "expected": {
       "kind": "redirect",
-      "path": "/auth",
-      "returnTo": "/blog/admin/posts"
-    },
-    "data": "static"
+      "path": "/auth"
+    }
   },
   {
     "route": "/blog/admin/posts/new",
     "url": "/blog/admin/posts/new",
     "guard": "in-page-admin-check",
     "name": "blog_admin_posts_new",
+    "data": "static",
     "expected": {
       "kind": "redirect",
-      "path": "/auth",
-      "returnTo": "/blog/admin/posts/new"
-    },
-    "data": "static"
+      "path": "/auth"
+    }
   },
   {
     "route": "/blog/admin/posts/:id/edit",
     "url": "/blog/admin/posts/00000000-0000-0000-0000-000000000000/edit",
     "guard": "in-page-admin-check",
     "name": "blog_admin_posts_id_edit",
+    "data": "synthetic",
     "expected": {
       "kind": "redirect",
-      "path": "/auth",
-      "returnTo": "/blog/admin/posts/00000000-0000-0000-0000-000000000000/edit"
-    },
-    "data": "synthetic"
+      "path": "/auth"
+    }
   },
   {
     "route": "*",

@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { resolve } from "node:path";
-import { formatPageTitle } from "../../src/lib/seo";
 import { entries, openBaselineRoute } from "./routes";
 
 import {
@@ -58,7 +57,7 @@ for (const entry of entries) {
 
     if (entry.expected.kind === "fixture") {
       expect(head.title, `${entry.url} document title`).toBe(
-        formatPageTitle(entry.expected.heading),
+        `${entry.expected.heading} | Querino`,
       );
       expect(
         head.canonical && new URL(head.canonical).pathname,
