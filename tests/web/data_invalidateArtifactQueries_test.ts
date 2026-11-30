@@ -1,6 +1,7 @@
 import { assertEquals } from "@std/assert";
 import {
   artifactKindForTable,
+  collectionItemsKey,
   invalidateArtifactQueries,
   PROMPT_PINS_KEY,
 } from "@/lib/invalidateArtifactQueries.ts";
@@ -74,13 +75,18 @@ Deno.test(
       },
     };
     await invalidateArtifactQueries(client, "workflow");
+    const members = collectionItemsKey("c1");
+    assertEquals(members, ["collection-items", "c1"]);
     for (const key of [
-      ["collection-items", "c1"],
+      members,
+      [...members, "visitor"],
       ["collections", "u1"],
       ["collection-item-details", "k"],
     ]) {
       assertEquals(
-        invalidated.some((prefix) => prefix[0] === key[0]),
+        invalidated.some((prefix) =>
+          prefix.every((part, index) => part === key[index]),
+        ),
         true,
         key[0] as string,
       );

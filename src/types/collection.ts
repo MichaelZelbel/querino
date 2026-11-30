@@ -13,7 +13,7 @@ export interface CollectionItem {
   collection_id: string;
   item_type: "prompt" | "skill" | "workflow" | "prompt_kit" | "claw";
   item_id: string;
-  sort_order: number;
+  sort_order: number | null;
   created_at: string;
 }
 

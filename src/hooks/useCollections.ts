@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { collectionItemsKey } from "@/lib/invalidateArtifactQueries";
 import { INDEX_PAGE } from "@/lib/publicIndex";
 import type { ArtifactListTable } from "@/lib/artifactListColumns";
 import { toast } from "sonner";
@@ -91,7 +92,7 @@ export function useCollection(id: string, initial?: CollectionWithOwner) {
 
 export function useCollectionItems(collectionId: string) {
   return useQuery({
-    queryKey: ["collection-items", collectionId],
+    queryKey: collectionItemsKey(collectionId),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("collection_items")
@@ -179,24 +180,32 @@ export function useCollectionItemDetails(items: CollectionItem[] | undefined) {
 
 export function useVisitorCollectionItems(collectionId: string) {
   return useQuery({
-    queryKey: ["collection-items", collectionId, "visitor"],
+    queryKey: [...collectionItemsKey(collectionId), "visitor"],
     enabled: !!collectionId,
     refetchOnMount: "always",
     queryFn: async ({ signal }) => {
       const items: CollectionItem[] = [];
-      for (let from = 0; ; from += INDEX_PAGE) {
-        const { data, error } = await supabase
+      let afterId: string | undefined;
+      for (;;) {
+        const page = supabase
           .from("collection_items")
           .select("*")
           .eq("collection_id", collectionId)
-          .order("sort_order", { ascending: true })
           .order("id", { ascending: true })
-          .range(from, from + INDEX_PAGE - 1)
+          .limit(INDEX_PAGE)
           .abortSignal(signal);
+        const { data, error } = await (afterId ? page.gt("id", afterId) : page);
         if (error) throw error;
         items.push(...(data as CollectionItem[]));
         if (data.length < INDEX_PAGE) break;
+        afterId = data[data.length - 1].id;
       }
+
+      // Owner edits can move display positions between reads. Keep ID order
+      // for ties via stable sort, and match Postgres's ascending NULLS LAST.
+      items.sort(
+        (a, b) => (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity),
+      );
 
       const details = await resolveCollectionItemDetails(items, signal);
       return items.flatMap((item) => {
@@ -350,7 +359,7 @@ export function useAddToCollection() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collection_id],
+        queryKey: collectionItemsKey(variables.collection_id),
       });
       queryClient.invalidateQueries({ queryKey: ["collections"] });
       toast.success("Added to collection!");
@@ -395,7 +404,7 @@ export function useAddItemsToCollection() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collectionId],
+        queryKey: collectionItemsKey(variables.collectionId),
       });
       queryClient.invalidateQueries({ queryKey: ["collections"] });
     },
@@ -423,7 +432,7 @@ export function useRemoveFromCollection() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collectionId],
+        queryKey: collectionItemsKey(variables.collectionId),
       });
       queryClient.invalidateQueries({ queryKey: ["collections"] });
       toast.success("Removed from collection!");
@@ -457,7 +466,7 @@ export function useUpdateItemOrder() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collectionId],
+        queryKey: collectionItemsKey(variables.collectionId),
       });
     },
     onError: (error) => {

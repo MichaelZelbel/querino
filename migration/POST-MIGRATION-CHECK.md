@@ -311,11 +311,13 @@ node --test tests/scripts/session-contract-browser.test.mjs
 
 ### Seeded public collections and catalog
 
-This variant uses the stock test copy. Choose a free loopback port for `PORT`
+Run this variant in a new, dedicated checkout with no existing test copy. Keep
+the checkout for this check alone until cleanup. Startup reuses an existing copy
+as-is and teardown deletes its data. Choose a free loopback port for `PORT`
 before building so the sitemap includes canonical URLs on the preview origin.
 
 ```bash
-harness/test-copy.sh up >/dev/null &&
+harness/test-copy.sh up > /dev/null &&
   copy_exports="$(harness/test-copy.sh env)" &&
   eval "$copy_exports" &&
   VITE_SITE_ORIGIN="http://127.0.0.1:$PORT" npm run build
@@ -331,7 +333,10 @@ copy_exports="$(harness/test-copy.sh env)" &&
     npx playwright test --config=playwright.local.config.ts tests/local/collection-visibility.spec.ts
 ```
 
-Stop the owned preview and run `harness/test-copy.sh down`.
+On success or failure, stop the preview process started for this check, then
+run `harness/test-copy.sh down` in the dedicated checkout. If startup failed
+partway, run the same teardown to remove any copy resources it started. Startup
+diagnostics are printed on stderr. The stdout exports contain local credentials.
 
 ## Found on the way: the repo's own lint gate is broken
 

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const fixtureId = (suffix: number) =>
-  `0b000000-0000-4000-a000-000000000${suffix}`;
+  `0b000000-0000-4000-a000-${String(suffix).padStart(12, "0")}`;
 const starterPath = `/collections/${fixtureId(501)}`;
 const mixedPath = `/collections/${fixtureId(502)}`;
 const publicPrompt = "Explain a code diff to a reviewer";
@@ -200,19 +200,23 @@ for (const [stage, match] of [
       });
     });
     await page.goto(mixedPath);
-    const items = itemRegion(page);
-    await expect(items.getByRole("alert")).toHaveText(
-      "Failed to load collection items.",
-    );
+    await expectItemLoadFailure(page);
     expect(attempts).toBe(2);
-    await expect(items.getByRole("status")).toHaveCount(0);
-    await expect(items.getByRole("heading")).toHaveText("All Items");
-    await expect(
-      page.getByRole("tab", { name: "All", exact: true }),
-    ).toBeVisible();
-    await expect(items.getByRole("link")).toHaveCount(0);
-    await expect(items.getByText("This collection is empty")).toHaveCount(0);
   });
+}
+
+async function expectItemLoadFailure(page: Page) {
+  const items = itemRegion(page);
+  await expect(items.getByRole("alert")).toHaveText(
+    "Failed to load collection items.",
+  );
+  await expect(items.getByRole("status")).toHaveCount(0);
+  await expect(items.getByRole("heading")).toHaveText("All Items");
+  await expect(
+    page.getByRole("tab", { name: "All", exact: true }),
+  ).toBeVisible();
+  await expect(items.getByRole("link")).toHaveCount(0);
+  await expect(items.getByText("This collection is empty")).toHaveCount(0);
 }
 
 function fixtureHeaders() {
@@ -276,6 +280,52 @@ test("a collection with no members settles at zero", async ({
   );
 });
 
+function sitemapEntries(xml: string) {
+  const parsed = new DOMParser().parseFromString(xml, "application/xml");
+  const namespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
+  const root = parsed.documentElement;
+  if (root.localName !== "urlset" || root.namespaceURI !== namespace) {
+    throw new Error("Expected a sitemap-standard urlset root");
+  }
+  const childrenNamed = (parent: Element, name: string) =>
+    Array.from(parent.children).filter(
+      (child) => child.localName === name && child.namespaceURI === namespace,
+    );
+  const field = (entry: Element, name: string) => {
+    const fields = childrenNamed(entry, name);
+    if (fields.length === 1 && fields[0].childElementCount === 0) {
+      return fields[0].textContent;
+    }
+  };
+  return childrenNamed(root, "url").map((entry) => ({
+    loc: field(entry, "loc"),
+    lastmod: field(entry, "lastmod"),
+  }));
+}
+
+test("catalog evidence requires direct sitemap elements", async ({ page }) => {
+  const loc = "https://example.com/collections/example";
+  const lastmod = "2026-01-11";
+  const locationField = `<loc>${loc}</loc>`;
+  const dateField = `<lastmod>${lastmod}</lastmod>`;
+  const url = `<url>${locationField}${dateField}</url>`;
+  for (const [content, expected] of [
+    [url, [{ loc, lastmod }]],
+    [`<wrapper>${url}</wrapper>`, []],
+    [
+      `<url><wrapper>${locationField}</wrapper>${dateField}</url>`,
+      [{ loc: undefined, lastmod }],
+    ],
+    [
+      `<url>${locationField}<wrapper>${dateField}</wrapper></url>`,
+      [{ loc, lastmod: undefined }],
+    ],
+  ] as const) {
+    const xml = `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${content}</urlset>`;
+    expect(await page.evaluate(sitemapEntries, xml)).toEqual(expected);
+  }
+});
+
 test("seeded public catalog listing and sitemap destinations open", async ({
   page,
   baseURL,
@@ -316,25 +366,7 @@ test("seeded public catalog listing and sitemap destinations open", async ({
 
   const sitemap = await page.request.get("/sitemap.xml");
   expect(sitemap.status()).toBe(200);
-  const entries = await page.evaluate(
-    (xml) => {
-      const parsed = new DOMParser().parseFromString(xml, "application/xml");
-      const namespace = "http://www.sitemaps.org/schemas/sitemap/0.9";
-      const root = parsed.documentElement;
-      if (root.localName !== "urlset" || root.namespaceURI !== namespace) {
-        throw new Error("Expected a sitemap-standard urlset root");
-      }
-      return Array.from(
-        root.getElementsByTagNameNS(namespace, "url"),
-        (entry) => ({
-          loc: entry.getElementsByTagNameNS(namespace, "loc")[0]?.textContent,
-          lastmod: entry.getElementsByTagNameNS(namespace, "lastmod")[0]
-            ?.textContent,
-        }),
-      );
-    },
-    await sitemap.text(),
-  );
+  const entries = await page.evaluate(sitemapEntries, await sitemap.text());
 
   for (const [title, path] of [...kits, ...collections]) {
     const [entry] = entries.filter(({ loc }) => loc === `${origin}${path}`);
@@ -380,15 +412,25 @@ test("returning visitors recheck visibility across all collection item kinds", a
     ["prompt_kits", 401, "published", "Launch week prompt kit"],
   ] as const;
   async function setVisibility(visible: boolean) {
-    const responses = await Promise.all(
-      artifacts.map(([table, suffix, column]) =>
-        request.patch(`${api}/rest/v1/${table}?id=eq.${fixtureId(suffix)}`, {
-          headers,
-          data: { [column]: visible },
-        }),
-      ),
+    const writes = await Promise.allSettled(
+      artifacts.map(async ([table, suffix, column]) => {
+        const response = await request.patch(
+          `${api}/rest/v1/${table}?id=eq.${fixtureId(suffix)}`,
+          {
+            headers,
+            data: { [column]: visible },
+          },
+        );
+        expect(response.status(), `Visibility PATCH for ${table}`).toBe(204);
+      }),
     );
-    for (const response of responses) expect(response.status()).toBe(204);
+    const failed = writes.filter((write) => write.status === "rejected");
+    if (failed.length) {
+      throw new AggregateError(
+        failed.map(({ reason }) => reason),
+        "Seeded visibility update failed",
+      );
+    }
   }
 
   await withFixtureCleanup(
@@ -458,9 +500,21 @@ test("a visitor can open a prompt whose slug is a reserved route", async ({
   );
 });
 
-test("visitor totals include members beyond the first page and detail batch", async ({
-  page,
-}) => {
+const paginationScenarios = [
+  "stable",
+  "delete",
+  "reorder",
+  "failed continuation",
+] as const;
+for (const scenario of paginationScenarios) {
+  test(`visitor membership pagination: ${scenario}`, ({ page }) =>
+    checkVisitorPagination(page, scenario));
+}
+
+async function checkVisitorPagination(
+  page: Page,
+  scenario: (typeof paginationScenarios)[number],
+) {
   const api = loopbackOrigin(process.env.QUERINO_TEST_COPY_API_URL);
   const kinds = [
     [
@@ -486,24 +540,30 @@ test("visitor totals include members beyond the first page and detail batch", as
       "/prompt-kits/launch-week-prompt-kit",
     ],
   ] as const;
-  const member = (item_type: string, item_id: string, sort_order: number) => ({
-    id: crypto.randomUUID(),
+  const member = (
+    identity: number,
+    item_type: string,
+    item_id: string,
+    sort_order: number | null,
+  ) => ({
+    id: fixtureId(10000 + identity),
     collection_id: fixtureId(501),
     item_type,
     item_id,
     sort_order,
   });
-  const hidden = Array.from({ length: 1000 }, (_, index) =>
-    member(kinds[index % kinds.length][0], crypto.randomUUID(), index),
+  const hidden = Array.from({ length: 998 }, (_, index) =>
+    member(index, kinds[index % kinds.length][0], crypto.randomUUID(), index),
   );
   const rows = [
     ...hidden,
-    member("claw", crypto.randomUUID(), hidden.length),
+    member(998, "claw", crypto.randomUUID(), 998),
     ...kinds.map(([kind, , suffix], index) =>
-      member(kind, fixtureId(suffix), hidden.length + index + 1),
+      member(999 + index, kind, fixtureId(suffix), index === 3 ? null : 999),
     ),
   ];
   const headers = { "access-control-allow-origin": "*" };
+  let continuations = 0;
   await page.route(
     (url) =>
       url.origin === api &&
@@ -513,9 +573,43 @@ test("visitor totals include members beyond the first page and detail batch", as
       const params = new URL(route.request().url()).searchParams;
       const offset = Number(params.get("offset") ?? 0);
       const limit = Number(params.get("limit") ?? 1000);
+      const cursor = params.get("id")?.replace(/^gt\./, "");
+      const continuation = !!cursor || offset > 0;
+      if (continuation) continuations++;
+      if (continuation && scenario === "failed continuation") {
+        await route.fulfill({
+          status: 500,
+          headers,
+          json: { message: "Page failed" },
+        });
+        return;
+      }
+      const current =
+        continuation && scenario === "delete" ? rows.slice(1) : rows;
+      const pageRows = current
+        .map((row) =>
+          continuation && scenario === "reorder" && row.id === fixtureId(11000)
+            ? { ...row, sort_order: -1 }
+            : row,
+        )
+        .filter(({ id }) => !cursor || id > cursor);
+      const order = params.get("order")?.split(",") ?? [];
+      const compareId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      pageRows.sort((a, b) => {
+        for (const column of order) {
+          if (column === "id.asc") return compareId(a.id, b.id);
+          if (column === "sort_order.asc") {
+            const position =
+              (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
+            if (position) return position;
+          }
+        }
+        // With no identity tiebreaker the server can return ties in a new order.
+        return continuation ? compareId(a.id, b.id) : compareId(b.id, a.id);
+      });
       await route.fulfill({
         headers,
-        json: rows.slice(offset, offset + Math.min(limit, 1000)),
+        json: pageRows.slice(offset, offset + Math.min(limit, 1000)),
       });
     },
   );
@@ -542,12 +636,20 @@ test("visitor totals include members beyond the first page and detail batch", as
     );
   }
   await page.goto(starterPath);
+  if (scenario === "failed continuation") {
+    await expectItemLoadFailure(page);
+    expect(continuations).toBe(2);
+    return;
+  }
   const items = itemRegion(page);
   await expect(items.getByRole("heading")).toHaveText("All Items (4)");
-  await expect(items.getByRole("link")).toHaveCount(kinds.length);
-  for (const [index, [, , , title, path]] of kinds.entries()) {
-    const link = items.getByRole("link").nth(index);
-    await expect(link).toContainText(title);
-    await expect(link).toHaveAttribute("href", path);
+  expect(continuations).toBe(1);
+  const expected =
+    scenario === "reorder" ? [kinds[1], kinds[0], kinds[2], kinds[3]] : kinds;
+  const links = items.getByRole("link");
+  await expect(links).toHaveCount(expected.length);
+  for (const [index, [, , , title, path]] of expected.entries()) {
+    await expect(links.nth(index)).toContainText(title);
+    await expect(links.nth(index)).toHaveAttribute("href", path);
   }
-});
+}
