@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const copySetup =
   "Run harness/test-copy.sh up and load harness/test-copy.sh env.";
+const webSocketViolation = "Blocked a browser WebSocket connection.";
 
 function copyInput(name) {
   const variable = `QUERINO_TEST_COPY_${name}`;
@@ -59,7 +60,10 @@ function isRestProbe(request) {
 
 async function restrictRequests(ctx, origins, violations, abortProbe = false) {
   let closing = false;
-  let webSocketRefusals = 0;
+
+  function recordViolation(message) {
+    violations.set(message, (violations.get(message) ?? 0) + 1);
+  }
 
   async function untilClosing(handle, request) {
     try {
@@ -77,7 +81,7 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
       // Decorative assets can be hosted elsewhere. Block them too, but fail on
       // requests that can drive the app or its APIs outside the copy.
       if (!["image", "font", "media"].includes(request.resourceType())) {
-        violations.add("Blocked an out-of-copy browser request.");
+        recordViolation("Blocked an out-of-copy browser request.");
       }
       return route.abort();
     }
@@ -89,7 +93,7 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
     if (!response) return route.abort();
     try {
       if (response.status() >= 300 && response.status() < 400) {
-        violations.add("Blocked a browser redirect.");
+        recordViolation("Blocked a browser redirect.");
         return await route.abort();
       }
       await route.fulfill({ response });
@@ -103,20 +107,14 @@ async function restrictRequests(ctx, origins, violations, abortProbe = false) {
   // The isolated copy does not run Realtime.
   await ctx.routeWebSocket("**/*", (socket) =>
     untilClosing(async (socket) => {
-      violations.add("Blocked a browser WebSocket connection.");
-      webSocketRefusals += 1;
+      recordViolation(webSocketViolation);
       await socket.close();
     }, socket),
   );
 
-  return {
-    get webSocketRefusals() {
-      return webSocketRefusals;
-    },
-    async close() {
-      closing = true;
-      await ctx.close();
-    },
+  return async () => {
+    closing = true;
+    await ctx.close();
   };
 }
 
@@ -125,8 +123,8 @@ async function verifyPreview(browser, base, { api, anonKey }) {
   const rebuild =
     "Rebuild and restart the preview with the current test-copy exports.";
   const unverified = `Preview configuration could not be verified. ${rebuild}`;
-  const violations = new Set();
-  const { close } = await restrictRequests(ctx, [base], violations, true);
+  const violations = new Map();
+  const close = await restrictRequests(ctx, [base], violations, true);
   let refusal;
   try {
     const page = await ctx.newPage();
@@ -383,23 +381,19 @@ try {
     await verifyPreview(browser, base, copy);
     const localStorage = await signIn(copy);
     localStorage.push({ name: "querino-consent", value: "essential" });
-    const violations = new Set();
+    const violations = new Map();
     const ctx = await browser.newContext({
       serviceWorkers: "block",
       viewport: { width: 1440, height: 900 },
       storageState: { cookies: [], origins: [{ origin: base, localStorage }] },
     });
-    const restriction = await restrictRequests(
-      ctx,
-      [base, copy.api],
-      violations,
-    );
+    const close = await restrictRequests(ctx, [base, copy.api], violations);
     const diagnostics = { authNavigation: "not reached" };
     try {
       const passed = await checkBehaviours(ctx, base, diagnostics);
       process.exitCode = passed && !violations.size ? 0 : 1;
     } catch (error) {
-      const { webSocketRefusals } = restriction;
+      const webSocketRefusals = violations.get(webSocketViolation) ?? 0;
       const authNavigation =
         diagnostics.authNavigation === "started"
           ? "rejected"
@@ -409,9 +403,9 @@ try {
       );
       reportFailure(error.message);
     } finally {
-      for (const violation of violations) console.error(violation);
+      for (const violation of violations.keys()) console.error(violation);
       try {
-        await restriction.close();
+        await close();
       } catch (error) {
         reportFailure(`Signed-in context teardown failed: ${error.message}`);
       }
