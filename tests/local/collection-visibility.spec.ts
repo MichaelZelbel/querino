@@ -732,9 +732,9 @@ async function checkVisitorPagination(
     await expect(links.nth(index)).toHaveAttribute("href", path);
   }
   if (scenario === "reused membership UUID") {
-    await page.getByRole("tab", { name: "Workflows 1", exact: true }).click();
-    await expect(items.getByRole("heading")).toHaveText("Workflows (1)");
+    await page.getByRole("tab", { name: "Prompts 1", exact: true }).click();
+    await expect(items.getByRole("heading")).toHaveText("Prompts (1)");
     await expect(links).toHaveCount(1);
-    await expect(links).toHaveAttribute("href", kinds[2][4]);
+    await expect(links).toHaveAttribute("href", kinds[0][4]);
   }
 }
