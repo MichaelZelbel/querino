@@ -33,10 +33,12 @@
 // (a check that finds no tab has measured nothing).
 
 import { chromium } from "@playwright/test";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
+import { format } from "node:util";
 
 const args = process.argv.slice(2);
 const shotsAt = args.indexOf("--shots");
@@ -102,9 +104,7 @@ async function signIn() {
 
 async function tabWaitState(page, tab, visibleTab) {
   const edit = page.locator("main a[href]:visible").filter({
-    has: page.getByRole("button", {
-      name: /^Edit (Prompt|Skill|Workflow|Kit)$/,
-    }),
+    has: page.locator("[data-author-edit]:visible"),
   });
   const snapshot = Promise.all([
     page.locator("main h1").allTextContents(),
@@ -133,10 +133,21 @@ async function tabWaitState(page, tab, visibleTab) {
 }
 
 async function tabWaitScreenshot(page, caseName) {
-  const dir = shotDir ?? mkdtempSync(join(tmpdir(), "insights-tab-"));
-  mkdirSync(dir, { recursive: true });
+  const image = await page.screenshot({
+    type: "png",
+    timeout: DIAGNOSTIC_TIMEOUT,
+  });
+  const dir = shotDir ?? (await mkdtemp(join(tmpdir(), "insights-tab-")));
+  await mkdir(dir, { recursive: true });
   const path = resolve(dir, `missing-tab-${caseName}.png`);
-  await page.screenshot({ path, timeout: DIAGNOSTIC_TIMEOUT });
+  const staging = await mkdtemp(join(dir, ".capture-"));
+  try {
+    const file = join(staging, "screenshot.png");
+    await writeFile(file, image, { flag: "wx" });
+    await rename(file, path);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
   return path;
 }
 
@@ -407,29 +418,33 @@ try {
         } catch (error) {
           const where = `${path} ${width}px ${theme}`;
           waitFailures++;
-          console.error(`Initial tab wait rejected for ${where}`, error);
           const [state, screenshot] = await Promise.allSettled([
             tabWaitState(page, tab, tabLocator),
             tabWaitScreenshot(page, `${width}-${theme}-${index + 1}`),
           ]);
-          console.error(
-            "Page state",
-            state.status === "fulfilled"
-              ? JSON.stringify(state.value)
-              : `unavailable (${state.reason})`,
-          );
-          console.error(
-            "Failure screenshot",
-            screenshot.status === "fulfilled"
-              ? screenshot.value
-              : screenshot.reason,
-          );
-          console.error("Browser errors", JSON.stringify(browserErrors));
-          console.error(
-            "Network request failures",
-            JSON.stringify(failedRequests),
-          );
-          console.log(`FAIL ${where}: no AI Insights tab shown (signed in?)`);
+          const record = [
+            format("Initial tab wait rejected for %s %O", where, error),
+            format(
+              "Page state",
+              state.status === "fulfilled"
+                ? JSON.stringify(state.value)
+                : `unavailable (${state.reason})`,
+            ),
+            format(
+              "Failure screenshot",
+              screenshot.status === "fulfilled"
+                ? screenshot.value
+                : screenshot.reason,
+            ),
+            `Browser errors ${JSON.stringify(browserErrors)}`,
+            `Network request failures ${JSON.stringify(failedRequests)}`,
+            `FAIL ${where}: no AI Insights tab shown (signed in?)`,
+          ].join("\n");
+          await new Promise((resolve, reject) => {
+            process.stderr.write(record + "\n", (error) =>
+              error ? reject(error) : resolve(),
+            );
+          });
           await page.close();
           continue;
         }

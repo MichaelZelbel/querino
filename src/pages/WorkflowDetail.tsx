@@ -297,7 +297,12 @@ export default function WorkflowDetail({
 
               {canEdit && (
                 <Link to={`/workflows/${workflow.slug}/edit`}>
-                  <Button size="lg" variant="outline" className="gap-2">
+                  <Button
+                    data-author-edit=""
+                    size="lg"
+                    variant="outline"
+                    className="gap-2"
+                  >
                     <Pencil className="h-4 w-4" />
                     Edit Workflow
                   </Button>

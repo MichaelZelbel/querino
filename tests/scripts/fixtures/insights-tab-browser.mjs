@@ -55,6 +55,7 @@ chromium.launch = async (options) => {
             url: () => "http://127.0.0.1/previous-case-request",
             failure: () => ({ errorText: "previous case failure" }),
           });
+          page.emit("pageerror", new Error("p".repeat(2 * 1024 * 1024)));
           await page.evaluate(async () => {
             console.error("capture console error");
             queueMicrotask(() => {
