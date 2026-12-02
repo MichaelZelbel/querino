@@ -1,5 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import {
   expect,
@@ -256,45 +259,89 @@ const scenarios = [
   "disconnected write",
   "acknowledged no-op restore",
 ] as const;
-const selectedProbe = process.env.QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE;
+type ProbeScenario = (typeof scenarios)[number];
+const probeSelector = process.env.QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE;
+const selectedProbe = scenarios.find((scenario) => scenario === probeSelector);
+if (probeSelector && !selectedProbe) {
+  throw new Error(
+    `Invalid QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE: ${probeSelector}`,
+  );
+}
+
 const kitId = fixtureId(401);
 const kitPath = `prompt_kits?id=eq.${kitId}`;
 
+const probeTest = test.extend<{
+  runTimeoutProbe: (scenario: ProbeScenario) => Promise<JSONReport>;
+}>({
+  // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture list.
+  runTimeoutProbe: async ({}, provide, info) => {
+    let child: ReturnType<typeof spawn> | undefined;
+    let closed: Promise<unknown[]> | undefined;
+
+    try {
+      await provide(async (scenario) => {
+        const cli = createRequire(import.meta.url).resolve(
+          "@playwright/test/cli",
+        );
+        const config = fileURLToPath(
+          new URL("../../playwright.local.config.ts", import.meta.url),
+        );
+        const reportPath = info.outputPath("timeout-probe.json");
+        const runner = spawn(
+          process.execPath,
+          [
+            cli,
+            "test",
+            "--config",
+            config,
+            "similar-items.spec.ts",
+            "--grep",
+            `${timeoutProbe}$`,
+            "--reporter=json",
+            "--retries=0",
+            "--global-timeout=30000",
+            "--output",
+            info.outputPath("timeout-probe"),
+          ],
+          {
+            env: {
+              ...process.env,
+              QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE: scenario,
+              PLAYWRIGHT_JSON_OUTPUT_FILE: reportPath,
+            },
+            stdio: ["ignore", "ignore", "pipe"],
+          },
+        );
+        child = runner;
+        closed = once(runner, "close");
+        let stderr = "";
+        runner.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+          stderr += chunk;
+        });
+        const [status] = await closed;
+        expect(status, stderr).toBe(1);
+        return JSON.parse(await readFile(reportPath, "utf8"));
+      });
+    } finally {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        // This browserless probe's Playwright worker exits on IPC disconnect.
+        child.kill("SIGKILL");
+      }
+      await closed?.catch(() => {});
+    }
+  },
+});
+
+// The JSON reporter appends a numbered source excerpt and stack to fixture errors.
+function diagnostic(error: string) {
+  return error.split(/\n\n(?= *>? *\d+ \|)/, 1)[0];
+}
+
 for (const scenario of scenarios) {
   if (!selectedProbe) {
-    test(`fixture teardown: ${scenario}`, () => {
-      // A runner must finish teardown before its timeout result can be checked.
-      const info = test.info();
-      const cli = createRequire(import.meta.url).resolve(
-        "@playwright/test/cli",
-      );
-      const run = spawnSync(
-        process.execPath,
-        [
-          cli,
-          "test",
-          "--config=playwright.local.config.ts",
-          "similar-items.spec.ts",
-          "--grep",
-          `${timeoutProbe}$`,
-          "--reporter=json",
-          "--retries=0",
-          "--global-timeout=30000",
-          "--output",
-          info.outputPath("timeout-probe"),
-        ],
-        {
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE: scenario,
-          },
-          timeout: 45_000,
-        },
-      );
-      if (run.error) throw run.error;
-      expect(run.status, run.stderr || run.stdout).toBe(1);
-      const report: JSONReport = JSON.parse(run.stdout);
+    probeTest(`fixture teardown: ${scenario}`, async ({ runTimeoutProbe }) => {
+      const report = await runTimeoutProbe(scenario);
       expect(report.errors).toEqual([]);
       const results = report.suites.flatMap(({ suites }) =>
         (suites ?? []).flatMap(({ specs }) =>
@@ -309,19 +356,17 @@ for (const scenario of scenarios) {
       );
       expect(timeout).toBe("Test timeout of 1ms exceeded.");
 
-      const messages = errors.map((error) => error.split("\n")[0]);
       if (scenario === "pending write") {
-        expect(messages, errors.join("\n")).toEqual([]);
+        expect(errors).toEqual([]);
       } else {
         const message =
           scenario === "disconnected write"
             ? `Error: Indeterminate fixture write to ${kitPath}. Discard this test copy.`
             : `Error: restored ${kitPath}`;
-        const aggregate = `AggregateError: ${message}`;
-        expect(messages).toContain(aggregate);
-        for (const header of messages) {
-          expect([aggregate, message], errors.join("\n")).toContain(header);
-        }
+        expect(errors, errors.join("\n")).toHaveLength(2);
+        const [aggregate, cause] = errors.map(diagnostic);
+        expect(cause.split("\n", 1)[0]).toBe(message);
+        expect(aggregate).toBe(`AggregateError: ${cause}`);
         expect(errors.join("\n")).not.toContain("test-secret");
       }
     });
