@@ -1,13 +1,15 @@
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { stripVTControlCharacters } from "node:util";
 import {
   expect,
   test,
   type APIRequestContext,
   type APIResponse,
-  type TestInfo,
   type Locator,
   type Page,
 } from "@playwright/test";
+import type { JSONReport } from "playwright/types/testReporter";
 import { Constants, type Tables } from "../../src/integrations/supabase/types";
 
 // Run against a disposable test copy with harness/test-copy.sh env exported.
@@ -248,25 +250,99 @@ function signal() {
   return { promise, resolve };
 }
 
-for (const disconnect of [false, true]) {
-  const scenario = disconnect ? "disconnected write" : "pending write";
-  memberTest.describe(`fixture teardown: ${scenario}`, () => {
+const timeoutProbe = "fixture timeout probe";
+const scenarios = [
+  "pending write",
+  "disconnected write",
+  "acknowledged no-op restore",
+] as const;
+const selectedProbe = process.env.QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE;
+const kitId = fixtureId(401);
+const kitPath = `prompt_kits?id=eq.${kitId}`;
+
+for (const scenario of scenarios) {
+  if (!selectedProbe) {
+    test(`fixture teardown: ${scenario}`, () => {
+      // A runner must finish teardown before its timeout result can be checked.
+      const info = test.info();
+      const cli = createRequire(import.meta.url).resolve(
+        "@playwright/test/cli",
+      );
+      const run = spawnSync(
+        process.execPath,
+        [
+          cli,
+          "test",
+          "--config=playwright.local.config.ts",
+          "similar-items.spec.ts",
+          "--grep",
+          `${timeoutProbe}$`,
+          "--reporter=json",
+          "--retries=0",
+          "--global-timeout=30000",
+          "--output",
+          info.outputPath("timeout-probe"),
+        ],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE: scenario,
+          },
+          timeout: 45_000,
+        },
+      );
+      if (run.error) throw run.error;
+      expect(run.status, run.stderr || run.stdout).toBe(1);
+      const report: JSONReport = JSON.parse(run.stdout);
+      expect(report.errors).toEqual([]);
+      const results = report.suites.flatMap(({ suites }) =>
+        (suites ?? []).flatMap(({ specs }) =>
+          specs.flatMap(({ tests }) => tests.flatMap(({ results }) => results)),
+        ),
+      );
+      expect(results).toHaveLength(1);
+      const [result] = results;
+      expect(result.status).toBe("timedOut");
+      const [timeout, ...errors] = result.errors.map(({ message }) =>
+        stripVTControlCharacters(message ?? ""),
+      );
+      expect(timeout).toBe("Test timeout of 1ms exceeded.");
+
+      const messages = errors.map((error) => error.split("\n")[0]);
+      if (scenario === "pending write") {
+        expect(messages, errors.join("\n")).toEqual([]);
+      } else {
+        const message =
+          scenario === "disconnected write"
+            ? `Error: Indeterminate fixture write to ${kitPath}. Discard this test copy.`
+            : `Error: restored ${kitPath}`;
+        const aggregate = `AggregateError: ${message}`;
+        expect(messages).toContain(aggregate);
+        for (const header of messages) {
+          expect([aggregate, message], errors.join("\n")).toContain(header);
+        }
+        expect(errors.join("\n")).not.toContain("test-secret");
+      }
+    });
+    continue;
+  }
+
+  if (selectedProbe !== scenario) continue;
+  memberTest.describe(() => {
     const authorId = fixtureId(900);
     const roleId = fixtureId(902);
-    const kitId = fixtureId(401);
     const original = {
       [roleId]: { id: roleId, role: "free" },
       [kitId]: { id: kitId, slug: null },
-      [fixtureId(201)]: { id: fixtureId(201), slug: "skill" },
-      [fixtureId(301)]: { id: fixtureId(301), slug: "workflow" },
     };
     const rows = new Map(Object.entries(original));
     const dispatched = signal();
     const release = signal();
     const tearingDown = signal();
     const events: string[] = [];
-    let timedOut: TestInfo;
     let lateChanges: PromiseSettledResult<void>[];
+    const editableKinds = kinds.filter((kind) => kind[0] !== "prompts");
 
     memberTest.use({
       fixtureRest: async ({ request }, provide) => {
@@ -282,10 +358,15 @@ for (const disconnect of [false, true]) {
               dispatched.resolve();
               await release.promise;
               events.push("original PATCH settled");
-              if (disconnect)
+              if (scenario === "disconnected write")
                 throw new Error("socket closed, apikey=test-secret");
             }
-            rows.set(id, { ...row, ...data });
+            if (
+              scenario !== "acknowledged no-op restore" ||
+              data?.slug !== null
+            ) {
+              rows.set(id, { ...row, ...data });
+            }
             if (data?.role === "free") tearingDown.resolve();
           }
           return { ok: () => true, status: () => 200, json: async () => [row] };
@@ -293,56 +374,40 @@ for (const disconnect of [false, true]) {
       },
     });
 
-    memberTest.describe.configure({ mode: "serial" });
-
-    memberTest(
-      "times out with a fixture PATCH pending",
-      async ({ changeFixtureField }, info) => {
-        await changeFixtureField(
+    memberTest(timeoutProbe, async ({ changeFixtureField }, info) => {
+      const changeRole = () =>
+        changeFixtureField(
           "user_roles",
           `user_id=eq.${authorId}`,
           "role",
           "premium",
         );
-        const write = changeFixtureField(
-          "prompt_kits",
-          `id=eq.${kitId}`,
-          "slug",
-          "by-slug",
-        ).catch(() => {});
-        await dispatched.promise;
-        timedOut = info;
-        // A separate test checks the errors that the expected timeout status can mask.
-        info.expectedStatus = "timedOut";
-        info.setTimeout(1);
-        await tearingDown.promise;
-        lateChanges = await Promise.allSettled([
+      await changeRole();
+      const write = changeFixtureField(
+        "prompt_kits",
+        `id=eq.${kitId}`,
+        "slug",
+        "by-slug",
+      ).catch(() => {});
+      await dispatched.promise;
+      info.setTimeout(1);
+      await tearingDown.promise;
+      lateChanges = await Promise.allSettled([
+        changeRole(),
+        ...editableKinds.map(([table, , source]) =>
           changeFixtureField(
-            "user_roles",
-            `user_id=eq.${authorId}`,
-            "role",
-            "premium",
-          ),
-          changeFixtureField(
-            "skills",
-            `id=eq.${fixtureId(201)}`,
+            table,
+            `id=eq.${fixtureId(source)}`,
             "slug",
             "late",
           ),
-          changeFixtureField(
-            "workflows",
-            `id=eq.${fixtureId(301)}`,
-            "slug",
-            "late",
-          ),
-          changeFixtureField("prompt_kits", `id=eq.${kitId}`, "slug", "late"),
-        ]);
-        release.resolve();
-        await write;
-      },
-    );
-    memberTest("verifies the timeout and teardown results", () => {
-      expect(timedOut.status).toBe("timedOut");
+        ),
+      ]);
+      release.resolve();
+      await write;
+    });
+
+    memberTest.afterAll(() => {
       const expectedEvents = [
         `GET user_roles?user_id=eq.${authorId}&select=id,role`,
         `PATCH user_roles?id=eq.${roleId}`,
@@ -355,28 +420,18 @@ for (const disconnect of [false, true]) {
         `GET prompt_kits?id=eq.${kitId}&select=id,slug`,
       ];
       expect(events).toEqual(expectedEvents);
-      expect(lateChanges).toHaveLength(4);
+      expect(lateChanges).toHaveLength(1 + editableKinds.length);
       for (const change of lateChanges) {
         expect(change).toEqual({
           status: "rejected",
           reason: new Error("Fixture changes are closed for teardown"),
         });
       }
-      expect(Object.fromEntries(rows)).toEqual(original);
-
-      const [timeout, ...errors] = timedOut.errors.map(({ message }) =>
-        stripVTControlCharacters(message ?? ""),
+      expect(Object.fromEntries(rows)).toEqual(
+        scenario === "acknowledged no-op restore"
+          ? { ...original, [kitId]: { id: kitId, slug: "by-slug" } }
+          : original,
       );
-      expect(timeout).toBe("Test timeout of 1ms exceeded.");
-      if (disconnect) {
-        const message = `Error: Indeterminate fixture write to prompt_kits?id=eq.${kitId}. Discard this test copy.`;
-        const aggregate = `AggregateError: ${message}`;
-        expect(errors).toContain(aggregate);
-        for (const error of errors)
-          expect([aggregate, message]).toContain(error);
-      } else {
-        expect(errors).toEqual([]);
-      }
     });
   });
 }
