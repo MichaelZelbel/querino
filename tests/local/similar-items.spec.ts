@@ -386,9 +386,13 @@ const probeTest = test.extend<{
 if (!selectedProbe) {
   probeTest.describe("fixture teardown: cancellation", () => {
     let probe: RunningProbe;
+    let closeResult: unknown[] | undefined;
 
     probeTest("reaps the live nested runner", async ({ startTimeoutProbe }) => {
       probe = startTimeoutProbe("pending write", true);
+      probe.runner.once("close", (code, signal) => {
+        closeResult = [code, signal];
+      });
       const [message] = await once(probe.runner, "message", {
         signal: AbortSignal.timeout(10000),
       });
@@ -397,9 +401,8 @@ if (!selectedProbe) {
       expect(probe.runner.signalCode).toBeNull();
     });
 
-    probeTest.afterAll(async () => {
-      const [code, signal] = await waitForProbeClose(probe.closed);
-      expect([code, signal]).toEqual([null, "SIGKILL"]);
+    probeTest.afterAll(() => {
+      expect(closeResult).toEqual([null, "SIGKILL"]);
       expect(() => process.kill(probe.runner.pid!, 0)).toThrow(
         expect.objectContaining({ code: "ESRCH" }),
       );
@@ -417,10 +420,10 @@ for (const scenario of scenarios) {
         expect(report.results).toHaveLength(1);
         const [result] = report.results;
         expect(result.status).toBe("timedOut");
-        const [timeout, ...errors] = result.errors.map(
-          stripVTControlCharacters,
+        const [timeout, ...errors] = result.errors;
+        expect(stripVTControlCharacters(timeout)).toBe(
+          "Test timeout of 1ms exceeded.",
         );
-        expect(timeout).toBe("Test timeout of 1ms exceeded.");
 
         if (scenario === "pending write") {
           expect(errors).toEqual([]);
