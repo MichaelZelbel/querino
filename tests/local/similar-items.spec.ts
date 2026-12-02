@@ -1,10 +1,14 @@
+import { stripVTControlCharacters } from "node:util";
 import {
   expect,
   test,
   type APIRequestContext,
+  type APIResponse,
+  type TestInfo,
   type Locator,
   type Page,
 } from "@playwright/test";
+import { Constants, type Tables } from "../../src/integrations/supabase/types";
 
 // Run against a disposable test copy with harness/test-copy.sh env exported.
 // Provision via the local service role. The assertions use visitor REST and the browser.
@@ -60,7 +64,7 @@ function localUrl(value: string | undefined) {
   return url.origin;
 }
 
-async function rest(
+function fetchRest(
   request: APIRequestContext,
   path: string,
   method: "GET" | "POST" | "PATCH",
@@ -71,7 +75,8 @@ async function rest(
   const key = asService
     ? process.env.QUERINO_TEST_COPY_SERVICE_ROLE_KEY
     : process.env.QUERINO_TEST_COPY_ANON_KEY;
-  const response = await request.fetch(`${origin}/rest/v1/${path}`, {
+  if (!key) throw new Error("Export the test copy credentials first");
+  return request.fetch(`${origin}/rest/v1/${path}`, {
     method,
     data,
     headers: {
@@ -82,78 +87,339 @@ async function rest(
         : {}),
     },
   });
+}
+
+async function rest(...args: Parameters<typeof fetchRest>) {
+  const [, path, method] = args;
+  const response = await fetchRest(...args);
   expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBe(
     true,
   );
   return response;
 }
 
+type EditableArtifact = Exclude<(typeof kinds)[number][0], "prompts">;
+type SlugRow = Pick<Tables<EditableArtifact>, "id" | "slug">;
+type RoleRow = Pick<Tables<"user_roles">, "id" | "role">;
 type ChangeFixtureField = (
-  table: "skills" | "workflows" | "prompt_kits" | "user_roles",
-  filter: string,
-  field: "slug" | "role",
-  value: string,
+  ...change:
+    | [
+        table: EditableArtifact,
+        filter: string,
+        field: "slug",
+        value: SlugRow["slug"],
+      ]
+    | [
+        table: "user_roles",
+        filter: string,
+        field: "role",
+        value: RoleRow["role"],
+      ]
 ) => Promise<void>;
+type FixtureRest = (
+  path: string,
+  method: "GET" | "PATCH",
+  data?: Record<string, unknown>,
+) => Promise<Pick<APIResponse, "ok" | "status" | "json">>;
 
-const memberTest = test.extend<{ changeFixtureField: ChangeFixtureField }>({
-  changeFixtureField: async ({ request }, provide) => {
+function isRole(value: unknown): value is RoleRow["role"] {
+  return Constants.public.Enums.app_role.some((role) => role === value);
+}
+
+function fixtureRow(
+  rows: unknown,
+  field: "slug" | "role",
+  path: string,
+): SlugRow | RoleRow {
+  if (Array.isArray(rows) && rows.length === 1) {
+    const row: unknown = rows[0];
+    if (
+      row &&
+      typeof row === "object" &&
+      "id" in row &&
+      typeof row.id === "string"
+    ) {
+      if (
+        field === "slug" &&
+        "slug" in row &&
+        (row.slug === null || typeof row.slug === "string")
+      ) {
+        return { id: row.id, slug: row.slug };
+      }
+      if (field === "role" && "role" in row && isRole(row.role)) {
+        return { id: row.id, role: row.role };
+      }
+    }
+  }
+  throw new Error(`Expected one fixture row with id and ${field} at ${path}`);
+}
+
+const memberTest = test.extend<{
+  fixtureRest: FixtureRest;
+  changeFixtureField: ChangeFixtureField;
+}>({
+  fixtureRest: async ({ request }, provide) => {
+    await provide((path, method, data) =>
+      fetchRest(request, path, method, data, true),
+    );
+  },
+  changeFixtureField: async ({ fixtureRest }, provide) => {
     const restores: Array<() => Promise<void>> = [];
+    const indeterminate: Error[] = [];
+    let acceptingChanges = true;
+
+    const send: FixtureRest = async (path, method, data) => {
+      let response: Awaited<ReturnType<FixtureRest>>;
+      try {
+        response = await fixtureRest(path, method, data);
+      } catch {
+        // Playwright transport errors can include the service key in request headers.
+        throw new Error(`${method} ${path}: no response`);
+      }
+      if (!response.ok()) {
+        throw new Error(`${method} ${path}: HTTP ${response.status()}`);
+      }
+      return response;
+    };
+
     await provide(async (table, filter, field, value) => {
+      if (!acceptingChanges) {
+        throw new Error("Fixture changes are closed for teardown");
+      }
+
       const read = async (rowFilter: string) => {
-        const response = await rest(
-          request,
-          `${table}?${rowFilter}&select=id,${field}`,
-          "GET",
-          undefined,
-          true,
-        );
-        return response.json();
+        const path = `${table}?${rowFilter}&select=id,${field}`;
+        const response = await send(path, "GET");
+        return fixtureRow(await response.json(), field, path);
       };
       let restore: (() => Promise<void>) | undefined;
       const write = (async () => {
-        const original: Array<{ id: string } & Record<string, string | null>> =
-          await read(filter);
-        expect(original, `fixture ${table}?${filter}`).toHaveLength(1);
-        const rowFilter = `id=eq.${original[0].id}`;
-        const patch = (value: string | null) =>
-          rest(
-            request,
-            `${table}?${rowFilter}`,
-            "PATCH",
-            { [field]: value },
-            true,
-          );
+        const original = await read(filter);
+        const rowFilter = `id=eq.${original.id}`;
+        const path = `${table}?${rowFilter}`;
+        const patch = (value: SlugRow["slug"] | RoleRow["role"]) =>
+          send(path, "PATCH", { [field]: value });
 
         restore = async () => {
-          await patch(original[0][field]);
-          expect(
-            await read(rowFilter),
-            `restored ${table}?${rowFilter}`,
-          ).toEqual(original);
+          await patch("slug" in original ? original.slug : original.role);
+          expect(await read(rowFilter), `restored ${path}`).toEqual(original);
         };
-        await patch(value);
+        try {
+          await patch(value);
+        } catch (cause) {
+          const error = new Error(
+            `Indeterminate fixture write to ${path}. Discard this test copy.`,
+            { cause },
+          );
+          indeterminate.push(error);
+          throw error;
+        }
       })();
 
       restores.push(async () => {
-        // The test may time out during the snapshot read or the mutation.
         await Promise.allSettled([write]);
         await restore?.();
       });
       await write;
     });
 
-    // Fixture teardown has its own timeout budget and runs before request disposal.
+    // The test body can resume during teardown after Playwright times it out.
+    acceptingChanges = false;
     const results = await Promise.allSettled(
       restores.map((restore) => restore()),
     );
-    const failures = results.filter((result) => result.status === "rejected");
+    const failures = [
+      ...indeterminate,
+      ...results.flatMap((result) =>
+        result.status === "rejected" ? [result.reason] : [],
+      ),
+    ];
     if (failures.length) {
-      throw new AggregateError(
-        failures.map((failure) => failure.reason),
-        failures.map((failure) => String(failure.reason)).join("\n"),
-      );
+      throw new AggregateError(failures, failures.map(String).join("\n"));
     }
   },
+});
+
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
+
+for (const disconnect of [false, true]) {
+  const scenario = disconnect ? "disconnected write" : "pending write";
+  memberTest.describe(`fixture teardown: ${scenario}`, () => {
+    const authorId = fixtureId(900);
+    const roleId = fixtureId(902);
+    const kitId = fixtureId(401);
+    const original = {
+      [roleId]: { id: roleId, role: "free" },
+      [kitId]: { id: kitId, slug: null },
+      [fixtureId(201)]: { id: fixtureId(201), slug: "skill" },
+      [fixtureId(301)]: { id: fixtureId(301), slug: "workflow" },
+    };
+    const rows = new Map(Object.entries(original));
+    const dispatched = signal();
+    const release = signal();
+    const tearingDown = signal();
+    const events: string[] = [];
+    let timedOut: TestInfo;
+    let lateChanges: PromiseSettledResult<void>[];
+
+    memberTest.use({
+      fixtureRest: async ({ request }, provide) => {
+        await provide(async (path, method, data) => {
+          events.push(`${method} ${path}`);
+          const id = path.startsWith(`user_roles?user_id=eq.${authorId}&`)
+            ? roleId
+            : path.split("id=eq.")[1]?.split("&")[0];
+          const row = rows.get(id);
+          if (!row) throw new Error(`Unexpected fixture request: ${path}`);
+          if (method === "PATCH") {
+            if (data?.slug === "by-slug") {
+              dispatched.resolve();
+              await release.promise;
+              events.push("original PATCH settled");
+              if (disconnect)
+                throw new Error("socket closed, apikey=test-secret");
+            }
+            rows.set(id, { ...row, ...data });
+            if (data?.role === "free") tearingDown.resolve();
+          }
+          return { ok: () => true, status: () => 200, json: async () => [row] };
+        });
+      },
+    });
+
+    memberTest.describe.configure({ mode: "serial" });
+
+    memberTest(
+      "times out with a fixture PATCH pending",
+      async ({ changeFixtureField }, info) => {
+        await changeFixtureField(
+          "user_roles",
+          `user_id=eq.${authorId}`,
+          "role",
+          "premium",
+        );
+        const write = changeFixtureField(
+          "prompt_kits",
+          `id=eq.${kitId}`,
+          "slug",
+          "by-slug",
+        ).catch(() => {});
+        await dispatched.promise;
+        timedOut = info;
+        // A separate test checks the errors that the expected timeout status can mask.
+        info.expectedStatus = "timedOut";
+        info.setTimeout(1);
+        await tearingDown.promise;
+        lateChanges = await Promise.allSettled([
+          changeFixtureField(
+            "user_roles",
+            `user_id=eq.${authorId}`,
+            "role",
+            "premium",
+          ),
+          changeFixtureField(
+            "skills",
+            `id=eq.${fixtureId(201)}`,
+            "slug",
+            "late",
+          ),
+          changeFixtureField(
+            "workflows",
+            `id=eq.${fixtureId(301)}`,
+            "slug",
+            "late",
+          ),
+          changeFixtureField("prompt_kits", `id=eq.${kitId}`, "slug", "late"),
+        ]);
+        release.resolve();
+        await write;
+      },
+    );
+    memberTest("verifies the timeout and teardown results", () => {
+      expect(timedOut.status).toBe("timedOut");
+      const expectedEvents = [
+        `GET user_roles?user_id=eq.${authorId}&select=id,role`,
+        `PATCH user_roles?id=eq.${roleId}`,
+        `GET prompt_kits?id=eq.${kitId}&select=id,slug`,
+        `PATCH prompt_kits?id=eq.${kitId}`,
+        `PATCH user_roles?id=eq.${roleId}`,
+        `GET user_roles?id=eq.${roleId}&select=id,role`,
+        "original PATCH settled",
+        `PATCH prompt_kits?id=eq.${kitId}`,
+        `GET prompt_kits?id=eq.${kitId}&select=id,slug`,
+      ];
+      expect(events).toEqual(expectedEvents);
+      expect(lateChanges).toHaveLength(4);
+      for (const change of lateChanges) {
+        expect(change).toEqual({
+          status: "rejected",
+          reason: new Error("Fixture changes are closed for teardown"),
+        });
+      }
+      expect(Object.fromEntries(rows)).toEqual(original);
+
+      const [timeout, ...errors] = timedOut.errors.map(({ message }) =>
+        stripVTControlCharacters(message ?? ""),
+      );
+      expect(timeout).toBe("Test timeout of 1ms exceeded.");
+      if (disconnect) {
+        const message = `Error: Indeterminate fixture write to prompt_kits?id=eq.${kitId}. Discard this test copy.`;
+        const aggregate = `AggregateError: ${message}`;
+        expect(errors).toContain(aggregate);
+        for (const error of errors)
+          expect([aggregate, message]).toContain(error);
+      } else {
+        expect(errors).toEqual([]);
+      }
+    });
+  });
+}
+
+memberTest.describe("fixture snapshot", () => {
+  memberTest.use({
+    fixtureRest: async ({ request }, provide) => {
+      await provide(async (path, method) => {
+        expect(method).toBe("GET");
+        const id = path.split("id=eq.")[1].split("&")[0];
+        return {
+          ok: () => true,
+          status: () => 200,
+          json: async () => [{ id }],
+        };
+      });
+    },
+  });
+
+  memberTest(
+    "rejects a missing projected field before writing",
+    async ({ changeFixtureField }) => {
+      await expect(
+        changeFixtureField(
+          "user_roles",
+          `id=eq.${fixtureId(902)}`,
+          "role",
+          "premium",
+        ),
+      ).rejects.toThrow("Expected one fixture row with id and role");
+      for (const [table, , source] of kinds) {
+        if (table === "prompts") continue;
+        await expect(
+          changeFixtureField(
+            table,
+            `id=eq.${fixtureId(source)}`,
+            "slug",
+            "by-slug",
+          ),
+        ).rejects.toThrow("Expected one fixture row with id and slug");
+      }
+    },
+  );
 });
 
 async function clickAndObserveTransition(
@@ -168,10 +434,7 @@ async function clickAndObserveTransition(
   const destinationQuery = (url: URL) =>
     url.pathname === `/rest/v1/${table}` &&
     url.searchParams.get("slug") === `eq.${slug}`;
-  let release: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = signal();
   await page.route(destinationQuery, async (route) => {
     await held;
     await route.continue();
@@ -225,258 +488,265 @@ async function clickAndObserveTransition(
   }
 }
 
-test.beforeAll(async ({ request, baseURL }) => {
-  const app = localUrl(baseURL);
-  // Check the actual app's public client points at this copy before using it.
-  const script = await request.get(
-    `${app}/src/integrations/supabase/client.ts`,
-  );
-  expect(await script.text()).toContain(
-    localUrl(process.env.QUERINO_TEST_COPY_API_URL),
-  );
-  await rest(
-    request,
-    "teams",
-    "POST",
-    {
-      id: teamId,
-      name: "Similar Items test team",
-      owner_id: process.env.QUERINO_TEST_COPY_AUTHOR_ID,
-    },
-    true,
-  );
-});
+test.describe(() => {
+  test.beforeAll(async ({ request, baseURL }) => {
+    const app = localUrl(baseURL);
+    // Check the actual app's public client points at this copy before using it.
+    const script = await request.get(
+      `${app}/src/integrations/supabase/client.ts`,
+    );
+    expect(await script.text()).toContain(
+      localUrl(process.env.QUERINO_TEST_COPY_API_URL),
+    );
+    await rest(
+      request,
+      "teams",
+      "POST",
+      {
+        id: teamId,
+        name: "Similar Items test team",
+        owner_id: process.env.QUERINO_TEST_COPY_AUTHOR_ID,
+      },
+      true,
+    );
+  });
 
-for (const [
-  table,
-  kind,
-  source,
-  match,
-  sourceSlug,
-  matchSlug,
-  title,
-] of kinds) {
-  test(`${kind}: exact RPC slug, first response, card click and visibility`, async ({
-    page,
-    request,
-  }, testInfo) => {
-    const sourceId = fixtureId(source);
-    const matchId = fixtureId(match);
-    const sourcePath = `/${kind}/${sourceSlug}`;
-    const publicColumn = table === "prompts" ? "is_public" : "published";
-    const patch = (id: string, data: Record<string, unknown>) =>
-      rest(request, `${table}?id=eq.${id}`, "PATCH", data, true);
-    const similar = async (id: string) => {
-      const response = await rest(request, `rpc/get_similar_${table}`, "POST", {
-        target_id: id,
-        match_limit: 6,
-      });
-      expect(response.status()).toBe(200);
-      return response.json();
-    };
-
-    await patch(sourceId, { embedding });
-    await patch(matchId, { embedding });
-    const delimiterSlug = "related/é#question?practice";
-    const slugless = table === "prompt_kits" ? null : "";
-    const cases: Array<[string | null, string]> = [
-      [matchSlug, `/${kind}/${matchSlug}`],
-      [delimiterSlug, `/${kind}/related%2F%C3%A9%23question%3Fpractice`],
-      ["new", `/${kind}/by-slug/new/view`],
-      [sourceId, `/${kind}/by-slug/${sourceId}/view`],
-      [slugless, `/${kind}/${matchId}`],
-    ];
-    if (table === "prompts")
-      cases.push(["wizard", "/prompts/by-slug/wizard/view"]);
-
-    try {
-      const legacy = await page.request.get(`/${kind}/${sourceId}`, {
-        maxRedirects: 0,
-      });
-      expect(legacy.status()).toBe(301);
-      expect(legacy.headers().location).toBe(sourcePath);
-      for (const [slug, path] of cases) {
-        await test.step(`slug ${JSON.stringify(slug)} → ${path}`, async () => {
-          await patch(matchId, { slug });
-          expect(await similar(sourceId)).toContainEqual(
-            expect.objectContaining({ id: matchId, slug, team_id: null }),
-          );
-
-          await page.goto(sourcePath);
-          const card = page.getByRole("link", { name: new RegExp(title) });
-          await expect(card).toHaveAttribute("href", path);
-          const direct = await page.request.get(path, { maxRedirects: 0 });
-          expect(direct.status()).toBe(200);
-          expect(await direct.text()).toContain(title);
-          if (slug === "new") {
-            const oldAddress = await page.request.get(`/${kind}/${matchId}`, {
-              maxRedirects: 0,
-            });
-            expect(oldAddress.status()).toBe(301);
-            expect(oldAddress.headers().location).toBe(path);
-          }
-          if (
-            slug === matchSlug ||
-            (table === "prompt_kits" && slug === "new")
-          ) {
-            await clickAndObserveTransition(
-              page,
-              card,
-              table,
-              slug,
-              path,
-              title,
-              table === "prompt_kits" && slug === matchSlug
-                ? testInfo.outputPath("kit-pending.png")
-                : undefined,
-            );
-          } else {
-            await card.click();
-          }
-          await expect(page).toHaveURL(new URL(path, page.url()).href);
-          await expect(
-            page.getByRole("heading", { level: 1, name: title, exact: true }),
-          ).toBeVisible();
-          if (
-            table === "prompt_kits" &&
-            (slug === matchSlug || slug === null)
-          ) {
-            await page.screenshot({
-              path: testInfo.outputPath(slug ? "kit-slug.png" : "kit-id.png"),
-            });
-          }
-          console.log(
-            `${kind}: ${JSON.stringify(slug)} → ${path} HTTP 200, correct heading`,
-          );
-        });
-      }
-
-      for (const state of [
-        { [publicColumn]: false, team_id: null },
-        { [publicColumn]: true, team_id: teamId },
-      ]) {
-        await patch(matchId, { slug: "new", ...state });
-        expect(await similar(sourceId)).not.toContainEqual(
-          expect.objectContaining({ id: matchId }),
+  for (const [
+    table,
+    kind,
+    source,
+    match,
+    sourceSlug,
+    matchSlug,
+    title,
+  ] of kinds) {
+    test(`${kind}: exact RPC slug, first response, card click and visibility`, async ({
+      page,
+      request,
+    }, testInfo) => {
+      const sourceId = fixtureId(source);
+      const matchId = fixtureId(match);
+      const sourcePath = `/${kind}/${sourceSlug}`;
+      const publicColumn = table === "prompts" ? "is_public" : "published";
+      const patch = (id: string, data: Record<string, unknown>) =>
+        rest(request, `${table}?id=eq.${id}`, "PATCH", data, true);
+      const similar = async (id: string) => {
+        const response = await rest(
+          request,
+          `rpc/get_similar_${table}`,
+          "POST",
+          {
+            target_id: id,
+            match_limit: 6,
+          },
         );
-        expect(await similar(matchId)).toEqual([]);
-        // Published team rows can be readable through existing detail RLS, but
-        // still never belong in Similar Items. Verify nonpublic team rows too.
-        if (state.team_id) await patch(matchId, { [publicColumn]: false });
-        const hidden = await page.request.get(`/${kind}/by-slug/new/view`, {
+        expect(response.status()).toBe(200);
+        return response.json();
+      };
+
+      await patch(sourceId, { embedding });
+      await patch(matchId, { embedding });
+      const delimiterSlug = "related/é#question?practice";
+      const slugless = table === "prompt_kits" ? null : "";
+      const cases: Array<[string | null, string]> = [
+        [matchSlug, `/${kind}/${matchSlug}`],
+        [delimiterSlug, `/${kind}/related%2F%C3%A9%23question%3Fpractice`],
+        ["new", `/${kind}/by-slug/new/view`],
+        [sourceId, `/${kind}/by-slug/${sourceId}/view`],
+        [slugless, `/${kind}/${matchId}`],
+      ];
+      if (table === "prompts")
+        cases.push(["wizard", "/prompts/by-slug/wizard/view"]);
+
+      try {
+        const legacy = await page.request.get(`/${kind}/${sourceId}`, {
           maxRedirects: 0,
         });
-        expect(hidden.status()).toBe(404);
+        expect(legacy.status()).toBe(301);
+        expect(legacy.headers().location).toBe(sourcePath);
+        for (const [slug, path] of cases) {
+          await test.step(`slug ${JSON.stringify(slug)} → ${path}`, async () => {
+            await patch(matchId, { slug });
+            expect(await similar(sourceId)).toContainEqual(
+              expect.objectContaining({ id: matchId, slug, team_id: null }),
+            );
+
+            await page.goto(sourcePath);
+            const card = page.getByRole("link", { name: new RegExp(title) });
+            await expect(card).toHaveAttribute("href", path);
+            const direct = await page.request.get(path, { maxRedirects: 0 });
+            expect(direct.status()).toBe(200);
+            expect(await direct.text()).toContain(title);
+            if (slug === "new") {
+              const oldAddress = await page.request.get(`/${kind}/${matchId}`, {
+                maxRedirects: 0,
+              });
+              expect(oldAddress.status()).toBe(301);
+              expect(oldAddress.headers().location).toBe(path);
+            }
+            if (
+              slug === matchSlug ||
+              (table === "prompt_kits" && slug === "new")
+            ) {
+              await clickAndObserveTransition(
+                page,
+                card,
+                table,
+                slug,
+                path,
+                title,
+                table === "prompt_kits" && slug === matchSlug
+                  ? testInfo.outputPath("kit-pending.png")
+                  : undefined,
+              );
+            } else {
+              await card.click();
+            }
+            await expect(page).toHaveURL(new URL(path, page.url()).href);
+            await expect(
+              page.getByRole("heading", { level: 1, name: title, exact: true }),
+            ).toBeVisible();
+            if (
+              table === "prompt_kits" &&
+              (slug === matchSlug || slug === null)
+            ) {
+              await page.screenshot({
+                path: testInfo.outputPath(slug ? "kit-slug.png" : "kit-id.png"),
+              });
+            }
+            console.log(
+              `${kind}: ${JSON.stringify(slug)} → ${path} HTTP 200, correct heading`,
+            );
+          });
+        }
+
+        for (const state of [
+          { [publicColumn]: false, team_id: null },
+          { [publicColumn]: true, team_id: teamId },
+        ]) {
+          await patch(matchId, { slug: "new", ...state });
+          expect(await similar(sourceId)).not.toContainEqual(
+            expect.objectContaining({ id: matchId }),
+          );
+          expect(await similar(matchId)).toEqual([]);
+          // Published team rows can be readable through existing detail RLS, but
+          // still never belong in Similar Items. Verify nonpublic team rows too.
+          if (state.team_id) await patch(matchId, { [publicColumn]: false });
+          const hidden = await page.request.get(`/${kind}/by-slug/new/view`, {
+            maxRedirects: 0,
+          });
+          expect(hidden.status()).toBe(404);
+          const recommendations = page.waitForResponse(
+            (response) =>
+              response.url().includes(`/rest/v1/rpc/get_similar_${table}`) &&
+              response.ok(),
+          );
+          await page.goto(sourcePath);
+          await recommendations;
+          await expect(
+            page.getByRole("link", { name: new RegExp(title) }),
+          ).toHaveCount(0);
+          console.log(
+            `${kind}: ${state.team_id ? "team" : "private"} match excluded and slug-only route returned 404`,
+          );
+        }
+      } finally {
+        await patch(matchId, {
+          slug: matchSlug,
+          [publicColumn]: true,
+          team_id: null,
+        });
+      }
+    });
+  }
+
+  for (const account of ["AUTHOR", "READER"]) {
+    const role = account === "AUTHOR" ? "premium" : "free";
+    const name = `a signed-in ${role} member sees all four sections`;
+    memberTest(name, async ({ page, request, changeFixtureField }) => {
+      if (role === "premium") {
+        await changeFixtureField(
+          "user_roles",
+          `user_id=eq.${process.env.QUERINO_TEST_COPY_AUTHOR_ID}`,
+          "role",
+          role,
+        );
+      }
+
+      await page.goto("/auth");
+      await page
+        .getByLabel("Email", { exact: true })
+        .fill(process.env[`QUERINO_TEST_COPY_${account}_EMAIL`]!);
+      await page
+        .getByLabel("Password", { exact: true })
+        .fill(process.env[`QUERINO_TEST_COPY_${account}_PASSWORD`]!);
+      const signedIn = page.waitForResponse(
+        (response) =>
+          response.url().includes("/auth/v1/token?grant_type=password") &&
+          response.ok(),
+      );
+      await page.getByRole("button", { name: "Sign In with Email" }).click();
+      const { access_token: token } = await (await signedIn).json();
+      await expect(page).not.toHaveURL(/\/auth(?:[/?#]|$)/);
+
+      for (const [
+        table,
+        kind,
+        source,
+        match,
+        sourceSlug,
+        matchSlug,
+        title,
+      ] of kinds) {
+        await rest(
+          request,
+          `${table}?id=in.(${fixtureId(source)},${fixtureId(match)})`,
+          "PATCH",
+          { embedding },
+          true,
+        );
         const recommendations = page.waitForResponse(
           (response) =>
             response.url().includes(`/rest/v1/rpc/get_similar_${table}`) &&
             response.ok(),
         );
-        await page.goto(sourcePath);
-        await recommendations;
+        await page.goto(`/${kind}/${sourceSlug}`);
+        const headers = await (await recommendations).request().allHeaders();
+        expect(headers.authorization === `Bearer ${token}`).toBe(true);
         await expect(
           page.getByRole("link", { name: new RegExp(title) }),
-        ).toHaveCount(0);
-        console.log(
-          `${kind}: ${state.team_id ? "team" : "private"} match excluded and slug-only route returned 404`,
-        );
-      }
-    } finally {
-      await patch(matchId, {
-        slug: matchSlug,
-        [publicColumn]: true,
-        team_id: null,
-      });
-    }
-  });
-}
+        ).toHaveAttribute("href", `/${kind}/${matchSlug}`);
+        console.log(`${kind}: signed-in ${role} member sees the matching card`);
 
-for (const account of ["AUTHOR", "READER"]) {
-  const role = account === "AUTHOR" ? "premium" : "free";
-  const name = `a signed-in ${role} member sees all four sections`;
-  memberTest(name, async ({ page, request, changeFixtureField }) => {
-    if (role === "premium") {
-      await changeFixtureField(
-        "user_roles",
-        `user_id=eq.${process.env.QUERINO_TEST_COPY_AUTHOR_ID}`,
-        "role",
-        role,
-      );
-    }
-
-    await page.goto("/auth");
-    await page
-      .getByLabel("Email", { exact: true })
-      .fill(process.env[`QUERINO_TEST_COPY_${account}_EMAIL`]!);
-    await page
-      .getByLabel("Password", { exact: true })
-      .fill(process.env[`QUERINO_TEST_COPY_${account}_PASSWORD`]!);
-    const signedIn = page.waitForResponse(
-      (response) =>
-        response.url().includes("/auth/v1/token?grant_type=password") &&
-        response.ok(),
-    );
-    await page.getByRole("button", { name: "Sign In with Email" }).click();
-    const { access_token: token } = await (await signedIn).json();
-    await expect(page).not.toHaveURL(/\/auth(?:[/?#]|$)/);
-
-    for (const [
-      table,
-      kind,
-      source,
-      match,
-      sourceSlug,
-      matchSlug,
-      title,
-    ] of kinds) {
-      await rest(
-        request,
-        `${table}?id=in.(${fixtureId(source)},${fixtureId(match)})`,
-        "PATCH",
-        { embedding },
-        true,
-      );
-      const recommendations = page.waitForResponse(
-        (response) =>
-          response.url().includes(`/rest/v1/rpc/get_similar_${table}`) &&
-          response.ok(),
-      );
-      await page.goto(`/${kind}/${sourceSlug}`);
-      const headers = await (await recommendations).request().allHeaders();
-      expect(headers.authorization === `Bearer ${token}`).toBe(true);
-      await expect(
-        page.getByRole("link", { name: new RegExp(title) }),
-      ).toHaveAttribute("href", `/${kind}/${matchSlug}`);
-      console.log(`${kind}: signed-in ${role} member sees the matching card`);
-
-      if (account === "AUTHOR" && table !== "prompts") {
-        await test.step(`${kind}: owner can edit an item with slug by-slug`, async () => {
-          await changeFixtureField(
-            table,
-            `id=eq.${fixtureId(source)}`,
-            "slug",
-            "by-slug",
-          );
-          await page.goto(`/${kind}/by-slug`);
-          const sourceTitle = await page
-            .getByRole("heading", { level: 1 })
-            .innerText();
-          const edit = page.getByRole("link", {
-            name: /^Edit (Prompt|Skill|Workflow|Kit)$/,
+        if (account === "AUTHOR" && table !== "prompts") {
+          await test.step(`${kind}: owner can edit an item with slug by-slug`, async () => {
+            await changeFixtureField(
+              table,
+              `id=eq.${fixtureId(source)}`,
+              "slug",
+              "by-slug",
+            );
+            await page.goto(`/${kind}/by-slug`);
+            const sourceTitle = await page
+              .getByRole("heading", { level: 1 })
+              .innerText();
+            const edit = page.getByRole("link", {
+              name: /^Edit (Prompt|Skill|Workflow|Kit)$/,
+            });
+            await expect(edit).toHaveAttribute("href", `/${kind}/by-slug/edit`);
+            await edit.click();
+            await expect(page).toHaveURL(
+              new URL(`/${kind}/by-slug/edit`, page.url()).href,
+            );
+            await expect(
+              page.getByLabel("Title *", { exact: true }),
+            ).toHaveValue(sourceTitle);
+            console.log(
+              `${kind}: owner Edit link opened the editor with "${sourceTitle}"`,
+            );
           });
-          await expect(edit).toHaveAttribute("href", `/${kind}/by-slug/edit`);
-          await edit.click();
-          await expect(page).toHaveURL(
-            new URL(`/${kind}/by-slug/edit`, page.url()).href,
-          );
-          await expect(page.getByLabel("Title *", { exact: true })).toHaveValue(
-            sourceTitle,
-          );
-          console.log(
-            `${kind}: owner Edit link opened the editor with "${sourceTitle}"`,
-          );
-        });
+        }
       }
-    }
-  });
-}
+    });
+  }
+});
