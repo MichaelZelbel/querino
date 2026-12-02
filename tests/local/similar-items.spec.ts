@@ -63,8 +63,8 @@ function localUrl(value: string | undefined) {
 async function rest(
   request: APIRequestContext,
   path: string,
-  method: "POST" | "PATCH",
-  data: Record<string, unknown>,
+  method: "GET" | "POST" | "PATCH",
+  data: Record<string, unknown> | undefined,
   asService = false,
 ) {
   const origin = localUrl(process.env.QUERINO_TEST_COPY_API_URL);
@@ -87,6 +87,74 @@ async function rest(
   );
   return response;
 }
+
+type ChangeFixtureField = (
+  table: "skills" | "workflows" | "prompt_kits" | "user_roles",
+  filter: string,
+  field: "slug" | "role",
+  value: string,
+) => Promise<void>;
+
+const memberTest = test.extend<{ changeFixtureField: ChangeFixtureField }>({
+  changeFixtureField: async ({ request }, provide) => {
+    const restores: Array<() => Promise<void>> = [];
+    await provide(async (table, filter, field, value) => {
+      const read = async (rowFilter: string) => {
+        const response = await rest(
+          request,
+          `${table}?${rowFilter}&select=id,${field}`,
+          "GET",
+          undefined,
+          true,
+        );
+        return response.json();
+      };
+      let restore: (() => Promise<void>) | undefined;
+      const write = (async () => {
+        const original: Array<{ id: string } & Record<string, string | null>> =
+          await read(filter);
+        expect(original, `fixture ${table}?${filter}`).toHaveLength(1);
+        const rowFilter = `id=eq.${original[0].id}`;
+        const patch = (value: string | null) =>
+          rest(
+            request,
+            `${table}?${rowFilter}`,
+            "PATCH",
+            { [field]: value },
+            true,
+          );
+
+        restore = async () => {
+          await patch(original[0][field]);
+          expect(
+            await read(rowFilter),
+            `restored ${table}?${rowFilter}`,
+          ).toEqual(original);
+        };
+        await patch(value);
+      })();
+
+      restores.push(async () => {
+        // The test may time out during the snapshot read or the mutation.
+        await Promise.allSettled([write]);
+        await restore?.();
+      });
+      await write;
+    });
+
+    // Fixture teardown has its own timeout budget and runs before request disposal.
+    const results = await Promise.allSettled(
+      restores.map((restore) => restore()),
+    );
+    const failures = results.filter((result) => result.status === "rejected");
+    if (failures.length) {
+      throw new AggregateError(
+        failures.map((failure) => failure.reason),
+        failures.map((failure) => String(failure.reason)).join("\n"),
+      );
+    }
+  },
+});
 
 async function clickAndObserveTransition(
   page: Page,
@@ -324,18 +392,15 @@ for (const [
 }
 
 for (const account of ["AUTHOR", "READER"]) {
-  test(`a signed-in ${account === "AUTHOR" ? "premium" : "free"} member sees all four sections`, async ({
-    page,
-    request,
-  }) => {
-    const role = account === "AUTHOR" ? "premium" : "free";
+  const role = account === "AUTHOR" ? "premium" : "free";
+  const name = `a signed-in ${role} member sees all four sections`;
+  memberTest(name, async ({ page, request, changeFixtureField }) => {
     if (role === "premium") {
-      await rest(
-        request,
-        `user_roles?user_id=eq.${process.env.QUERINO_TEST_COPY_AUTHOR_ID}`,
-        "PATCH",
-        { role },
-        true,
+      await changeFixtureField(
+        "user_roles",
+        `user_id=eq.${process.env.QUERINO_TEST_COPY_AUTHOR_ID}`,
+        "role",
+        role,
       );
     }
 
@@ -386,37 +451,30 @@ for (const account of ["AUTHOR", "READER"]) {
 
       if (account === "AUTHOR" && table !== "prompts") {
         await test.step(`${kind}: owner can edit an item with slug by-slug`, async () => {
-          const patchSource = (slug: string) =>
-            rest(
-              request,
-              `${table}?id=eq.${fixtureId(source)}`,
-              "PATCH",
-              { slug },
-              true,
-            );
-          await patchSource("by-slug");
-          try {
-            await page.goto(`/${kind}/by-slug`);
-            const sourceTitle = await page
-              .getByRole("heading", { level: 1 })
-              .innerText();
-            const edit = page.getByRole("link", {
-              name: /^Edit (Prompt|Skill|Workflow|Kit)$/,
-            });
-            await expect(edit).toHaveAttribute("href", `/${kind}/by-slug/edit`);
-            await edit.click();
-            await expect(page).toHaveURL(
-              new URL(`/${kind}/by-slug/edit`, page.url()).href,
-            );
-            await expect(
-              page.getByLabel("Title *", { exact: true }),
-            ).toHaveValue(sourceTitle);
-            console.log(
-              `${kind}: owner Edit link opened the editor with "${sourceTitle}"`,
-            );
-          } finally {
-            await patchSource(sourceSlug);
-          }
+          await changeFixtureField(
+            table,
+            `id=eq.${fixtureId(source)}`,
+            "slug",
+            "by-slug",
+          );
+          await page.goto(`/${kind}/by-slug`);
+          const sourceTitle = await page
+            .getByRole("heading", { level: 1 })
+            .innerText();
+          const edit = page.getByRole("link", {
+            name: /^Edit (Prompt|Skill|Workflow|Kit)$/,
+          });
+          await expect(edit).toHaveAttribute("href", `/${kind}/by-slug/edit`);
+          await edit.click();
+          await expect(page).toHaveURL(
+            new URL(`/${kind}/by-slug/edit`, page.url()).href,
+          );
+          await expect(page.getByLabel("Title *", { exact: true })).toHaveValue(
+            sourceTitle,
+          );
+          console.log(
+            `${kind}: owner Edit link opened the editor with "${sourceTitle}"`,
+          );
         });
       }
     }
