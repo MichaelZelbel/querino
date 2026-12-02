@@ -12,7 +12,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import type { JSONReport } from "playwright/types/testReporter";
+import type { TimeoutProbeReport } from "./similar-items-probe-reporter";
 import { Constants, type Tables } from "../../src/integrations/supabase/types";
 
 // Run against a disposable test copy with harness/test-copy.sh env exported.
@@ -271,21 +271,65 @@ if (probeSelector && !selectedProbe) {
 const kitId = fixtureId(401);
 const kitPath = `prompt_kits?id=eq.${kitId}`;
 
+type RunningProbe = {
+  runner: ReturnType<typeof spawn>;
+  closed: Promise<unknown[]>;
+  report: () => Promise<TimeoutProbeReport>;
+};
+
+async function waitForProbeClose(closed: RunningProbe["closed"]) {
+  let deadline: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    deadline = setTimeout(
+      () =>
+        reject(new Error("Nested Playwright runner did not close within 2s")),
+      2000,
+    );
+  });
+  try {
+    return await Promise.race([closed, timeout]);
+  } finally {
+    clearTimeout(deadline!);
+  }
+}
+
+async function stopTimeoutProbe({ runner, closed }: RunningProbe) {
+  try {
+    if (runner.exitCode === null && runner.signalCode === null) {
+      // This browserless probe's Playwright worker exits on IPC disconnect.
+      runner.kill("SIGKILL");
+    }
+    await waitForProbeClose(closed);
+  } catch (error) {
+    // A failed cancellation check must still clean up its own runner.
+    if (runner.exitCode === null && runner.signalCode === null) {
+      runner.kill("SIGKILL");
+      await waitForProbeClose(closed);
+    }
+    throw error;
+  }
+}
+
 const probeTest = test.extend<{
-  runTimeoutProbe: (scenario: ProbeScenario) => Promise<JSONReport>;
+  startTimeoutProbe: (
+    scenario: ProbeScenario,
+    holdForTeardown?: boolean,
+  ) => RunningProbe;
 }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture list.
-  runTimeoutProbe: async ({}, provide, info) => {
-    let child: ReturnType<typeof spawn> | undefined;
-    let closed: Promise<unknown[]> | undefined;
+  startTimeoutProbe: async ({}, provide, info) => {
+    let running: RunningProbe | undefined;
 
     try {
-      await provide(async (scenario) => {
+      await provide((scenario, holdForTeardown = false) => {
         const cli = createRequire(import.meta.url).resolve(
           "@playwright/test/cli",
         );
         const config = fileURLToPath(
           new URL("../../playwright.local.config.ts", import.meta.url),
+        );
+        const reporter = fileURLToPath(
+          new URL("./similar-items-probe-reporter.ts", import.meta.url),
         );
         const reportPath = info.outputPath("timeout-probe.json");
         const runner = spawn(
@@ -298,7 +342,7 @@ const probeTest = test.extend<{
             "similar-items.spec.ts",
             "--grep",
             `${timeoutProbe}$`,
-            "--reporter=json",
+            `--reporter=${reporter}`,
             "--retries=0",
             "--global-timeout=30000",
             "--output",
@@ -308,68 +352,93 @@ const probeTest = test.extend<{
             env: {
               ...process.env,
               QUERINO_SIMILAR_ITEMS_TIMEOUT_PROBE: scenario,
-              PLAYWRIGHT_JSON_OUTPUT_FILE: reportPath,
+              QUERINO_SIMILAR_ITEMS_PROBE_REPORT: reportPath,
             },
-            stdio: ["ignore", "ignore", "pipe"],
+            stdio: holdForTeardown
+              ? ["pipe", "ignore", "pipe", "ipc"]
+              : ["ignore", "ignore", "pipe"],
           },
         );
-        child = runner;
-        closed = once(runner, "close");
+        const runnerClosed = once(runner, "close");
+        // Handle a launch error even if the body is interrupted before awaiting it.
+        void runnerClosed.catch(() => {});
         let stderr = "";
         runner.stderr.setEncoding("utf8").on("data", (chunk: string) => {
           stderr += chunk;
         });
-        const [status] = await closed;
-        expect(status, stderr).toBe(1);
-        return JSON.parse(await readFile(reportPath, "utf8"));
+        running = {
+          runner,
+          closed: runnerClosed,
+          report: async () => {
+            const [status] = await runnerClosed;
+            expect(status, stderr).toBe(1);
+            return JSON.parse(await readFile(reportPath, "utf8"));
+          },
+        };
+        return running;
       });
     } finally {
-      if (child && child.exitCode === null && child.signalCode === null) {
-        // This browserless probe's Playwright worker exits on IPC disconnect.
-        child.kill("SIGKILL");
-      }
-      await closed?.catch(() => {});
+      if (running?.runner.pid) await stopTimeoutProbe(running);
     }
   },
 });
 
-// The JSON reporter appends a numbered source excerpt and stack to fixture errors.
-function diagnostic(error: string) {
-  return error.split(/\n\n(?= *>? *\d+ \|)/, 1)[0];
+if (!selectedProbe) {
+  probeTest.describe("fixture teardown: cancellation", () => {
+    let probe: RunningProbe;
+
+    probeTest("reaps the live nested runner", async ({ startTimeoutProbe }) => {
+      probe = startTimeoutProbe("pending write", true);
+      const [message] = await once(probe.runner, "message", {
+        signal: AbortSignal.timeout(10000),
+      });
+      expect(message).toBe("probe awaiting teardown");
+      expect(probe.runner.exitCode).toBeNull();
+      expect(probe.runner.signalCode).toBeNull();
+    });
+
+    probeTest.afterAll(async () => {
+      const [code, signal] = await waitForProbeClose(probe.closed);
+      expect([code, signal]).toEqual([null, "SIGKILL"]);
+      expect(() => process.kill(probe.runner.pid!, 0)).toThrow(
+        expect.objectContaining({ code: "ESRCH" }),
+      );
+    });
+  });
 }
 
 for (const scenario of scenarios) {
   if (!selectedProbe) {
-    probeTest(`fixture teardown: ${scenario}`, async ({ runTimeoutProbe }) => {
-      const report = await runTimeoutProbe(scenario);
-      expect(report.errors).toEqual([]);
-      const results = report.suites.flatMap(({ suites }) =>
-        (suites ?? []).flatMap(({ specs }) =>
-          specs.flatMap(({ tests }) => tests.flatMap(({ results }) => results)),
-        ),
-      );
-      expect(results).toHaveLength(1);
-      const [result] = results;
-      expect(result.status).toBe("timedOut");
-      const [timeout, ...errors] = result.errors.map(({ message }) =>
-        stripVTControlCharacters(message ?? ""),
-      );
-      expect(timeout).toBe("Test timeout of 1ms exceeded.");
+    probeTest(
+      `fixture teardown: ${scenario}`,
+      async ({ startTimeoutProbe }) => {
+        const report = await startTimeoutProbe(scenario).report();
+        expect(report.errors).toEqual([]);
+        expect(report.results).toHaveLength(1);
+        const [result] = report.results;
+        expect(result.status).toBe("timedOut");
+        const [timeout, ...errors] = result.errors.map(
+          stripVTControlCharacters,
+        );
+        expect(timeout).toBe("Test timeout of 1ms exceeded.");
 
-      if (scenario === "pending write") {
-        expect(errors).toEqual([]);
-      } else {
-        const message =
-          scenario === "disconnected write"
-            ? `Error: Indeterminate fixture write to ${kitPath}. Discard this test copy.`
-            : `Error: restored ${kitPath}`;
-        expect(errors, errors.join("\n")).toHaveLength(2);
-        const [aggregate, cause] = errors.map(diagnostic);
-        expect(cause.split("\n", 1)[0]).toBe(message);
-        expect(aggregate).toBe(`AggregateError: ${cause}`);
-        expect(errors.join("\n")).not.toContain("test-secret");
-      }
-    });
+        if (scenario === "pending write") {
+          expect(errors).toEqual([]);
+        } else {
+          const message =
+            scenario === "disconnected write"
+              ? `Error: Indeterminate fixture write to ${kitPath}. Discard this test copy.`
+              : `Error: restored ${kitPath}`;
+          expect(errors, errors.join("\n")).toHaveLength(2);
+          const [aggregate, cause] = errors;
+          expect(stripVTControlCharacters(cause).split("\n", 1)[0]).toBe(
+            message,
+          );
+          expect(aggregate).toBe(`AggregateError: ${cause}`);
+          expect(errors.join("\n")).not.toContain("test-secret");
+        }
+      },
+    );
     continue;
   }
 
