@@ -1,5 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
+import { collectionItemsKey } from "@/lib/invalidateArtifactQueries";
+import { INDEX_PAGE } from "@/lib/publicIndex";
+import type { ArtifactListTable } from "@/lib/artifactListColumns";
 import { toast } from "sonner";
 import type {
   Collection,
@@ -87,9 +91,14 @@ export function useCollection(id: string, initial?: CollectionWithOwner) {
   });
 }
 
+function collectionItem(row: Tables<"collection_items">): CollectionItem {
+  // The database CHECK constraint limits the kind; generated types use text.
+  return { ...row, item_type: row.item_type as CollectionItem["item_type"] };
+}
+
 export function useCollectionItems(collectionId: string) {
   return useQuery({
-    queryKey: ["collection-items", collectionId],
+    queryKey: collectionItemsKey(collectionId),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("collection_items")
@@ -98,7 +107,7 @@ export function useCollectionItems(collectionId: string) {
         .order("sort_order", { ascending: true });
 
       if (error) throw error;
-      return data as CollectionItem[];
+      return data.map(collectionItem);
     },
     enabled: !!collectionId,
   });
@@ -112,21 +121,51 @@ export interface CollectionItemSummary {
   description: string | null;
 }
 
-// "claw" rows can still exist in old collections; the table is gone.
-const ITEM_TABLES: Record<CollectionItem["item_type"], string | null> = {
+export const COLLECTION_ITEM_TABLES: Record<
+  CollectionItem["item_type"],
+  ArtifactListTable
+> = {
   prompt: "prompts",
   skill: "skills",
   workflow: "workflows",
   prompt_kit: "prompt_kits",
-  claw: null,
 };
 
-/**
- * Resolve the rows behind a collection's items, keyed "<item_type>:<item_id>".
- * The pages used to look items up in the public catalogue hooks, so a private
- * prompt in the owner's own collection showed as "Unknown". Fetching the
- * referenced ids directly lets row-level security decide what is visible.
- */
+async function resolveCollectionItemDetails(
+  items: CollectionItem[],
+  signal: AbortSignal,
+) {
+  const idsByType = new Map<CollectionItem["item_type"], Set<string>>();
+  for (const item of items) {
+    const ids = idsByType.get(item.item_type) ?? new Set<string>();
+    ids.add(item.item_id);
+    idsByType.set(item.item_type, ids);
+  }
+
+  const details: Record<string, CollectionItemSummary> = {};
+  await Promise.all(
+    [...idsByType].map(async ([type, ids]) => {
+      const table = COLLECTION_ITEM_TABLES[type];
+      const itemIds = [...ids];
+      // Bound the GET URL as well as the number of rows PostgREST can return.
+      const batchSize = 100;
+      for (let start = 0; start < itemIds.length; start += batchSize) {
+        const { data, error } = await supabase
+          .from(table)
+          .select("id, slug, title, description")
+          .in("id", itemIds.slice(start, start + batchSize))
+          .abortSignal(signal);
+        if (error) throw error;
+        for (const row of data ?? []) {
+          details[`${type}:${row.id}`] = row;
+        }
+      }
+    }),
+  );
+  return details;
+}
+
+/** Resolve member rows under the caller's artifact visibility rules. */
 export function useCollectionItemDetails(items: CollectionItem[] | undefined) {
   const key =
     items
@@ -136,32 +175,54 @@ export function useCollectionItemDetails(items: CollectionItem[] | undefined) {
 
   return useQuery({
     queryKey: ["collection-item-details", key],
-    queryFn: async () => {
-      const idsByType = new Map<CollectionItem["item_type"], string[]>();
-      for (const item of items ?? []) {
-        if (!ITEM_TABLES[item.item_type]) continue;
-        const ids = idsByType.get(item.item_type) ?? [];
-        ids.push(item.item_id);
-        idsByType.set(item.item_type, ids);
+    queryFn: ({ signal }) => resolveCollectionItemDetails(items ?? [], signal),
+    enabled: !!items?.length,
+  });
+}
+
+export function useVisitorCollectionItems(collectionId: string) {
+  return useQuery({
+    queryKey: [...collectionItemsKey(collectionId), "visitor"],
+    enabled: !!collectionId,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      const items: CollectionItem[] = [];
+      let after: CollectionItem | undefined;
+      for (;;) {
+        const page = supabase
+          .from("collection_items")
+          .select("*")
+          .eq("collection_id", collectionId)
+          .order("item_type", { ascending: true })
+          .order("item_id", { ascending: true })
+          .limit(INDEX_PAGE)
+          .abortSignal(signal);
+        // The unique member key within a collection survives UUID and position edits.
+        const { data, error } = await (after
+          ? page.or(
+              `item_type.gt.${after.item_type},and(item_type.eq.${after.item_type},item_id.gt.${after.item_id})`,
+            )
+          : page);
+        if (error) throw error;
+        const members = data.map(collectionItem);
+        items.push(...members);
+        if (data.length < INDEX_PAGE) break;
+        after = members[members.length - 1];
       }
 
-      const details: Record<string, CollectionItemSummary> = {};
-      await Promise.all(
-        [...idsByType].map(async ([type, ids]) => {
-          const { data, error } = await supabase
-            .from(ITEM_TABLES[type] as never)
-            .select("id, slug, title, description")
-            .in("id", ids);
-          if (error) throw error;
-          for (const row of (data ??
-            []) as unknown as CollectionItemSummary[]) {
-            details[`${type}:${row.id}`] = row;
-          }
-        }),
-      );
-      return details;
+      // Match Postgres's ascending NULLS LAST and preserve membership ID ties.
+      items.sort((a, b) => {
+        const position =
+          (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity);
+        return position || a.id.localeCompare(b.id);
+      });
+
+      const details = await resolveCollectionItemDetails(items, signal);
+      return items.flatMap((item) => {
+        const data = details[`${item.item_type}:${item.item_id}`];
+        return data ? [{ ...item, data }] : [];
+      });
     },
-    enabled: !!items && items.length > 0,
   });
 }
 
@@ -175,19 +236,19 @@ export function useOwnItemsForPicker(
   itemType: CollectionItem["item_type"],
   userId: string | undefined,
 ) {
-  const table = ITEM_TABLES[itemType];
+  const table = COLLECTION_ITEM_TABLES[itemType];
   return useQuery({
     queryKey: ["collection-picker-items", itemType, userId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from(table as never)
+        .from(table)
         .select("id, title")
         .eq("author_id", userId!)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data ?? []) as unknown as { id: string; title: string }[];
+      return data ?? [];
     },
-    enabled: !!userId && !!table,
+    enabled: !!userId,
   });
 }
 
@@ -286,7 +347,7 @@ export function useAddToCollection() {
   return useMutation({
     mutationFn: async (data: {
       collection_id: string;
-      item_type: "prompt" | "skill" | "workflow" | "prompt_kit" | "claw";
+      item_type: CollectionItem["item_type"];
       item_id: string;
     }) => {
       // Get current max sort_order
@@ -308,7 +369,7 @@ export function useAddToCollection() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collection_id],
+        queryKey: collectionItemsKey(variables.collection_id),
       });
       queryClient.invalidateQueries({ queryKey: ["collections"] });
       toast.success("Added to collection!");
@@ -353,7 +414,7 @@ export function useAddItemsToCollection() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collectionId],
+        queryKey: collectionItemsKey(variables.collectionId),
       });
       queryClient.invalidateQueries({ queryKey: ["collections"] });
     },
@@ -381,7 +442,7 @@ export function useRemoveFromCollection() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collectionId],
+        queryKey: collectionItemsKey(variables.collectionId),
       });
       queryClient.invalidateQueries({ queryKey: ["collections"] });
       toast.success("Removed from collection!");
@@ -415,7 +476,7 @@ export function useUpdateItemOrder() {
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: ["collection-items", variables.collectionId],
+        queryKey: collectionItemsKey(variables.collectionId),
       });
     },
     onError: (error) => {
