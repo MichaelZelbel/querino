@@ -230,7 +230,7 @@ Deno.test(
 );
 
 Deno.test(
-  "an item is embedded from its own columns, never from a caller's text",
+  "embeddableText joins title, description and content and ignores other columns",
   () => {
     const row = {
       author_id: "someone",

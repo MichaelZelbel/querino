@@ -17,6 +17,10 @@
 -- fails when the two lists disagree. Everything else the two triggers do is
 -- exactly as in 20261007120300.
 --
+-- The columns are listed short ones first (title, summary, tags ...) and the
+-- long free-form ones last, because the worker reads only the first ~92,000
+-- characters of the joined text.
+--
 -- The function is called only by the two SECURITY DEFINER triggers, so nobody
 -- else may execute it.
 
@@ -38,10 +42,10 @@ AS $fn$
              END
         FROM unnest(
           CASE p_table
-            WHEN 'prompts' THEN array['title','description','content','summary','example_output','tags']
-            WHEN 'skills' THEN array['title','description','content','tags']
-            WHEN 'prompt_kits' THEN array['title','description','content','tags']
-            WHEN 'workflows' THEN array['title','description','content','json','tags']
+            WHEN 'prompts' THEN array['title','summary','description','tags','category','example_output','content']
+            WHEN 'skills' THEN array['title','description','tags','category','content']
+            WHEN 'prompt_kits' THEN array['title','description','tags','category','content']
+            WHEN 'workflows' THEN array['title','description','tags','filename','category','content','json']
             ELSE array[]::text[]
           END
         ) WITH ORDINALITY AS u(col, n)

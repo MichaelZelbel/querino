@@ -15,19 +15,34 @@
 // the two disagree, so a new public column is added in both places or the
 // build is red.
 
+// The order matters: the classifier reads a limited number of slices from the
+// start of the joined text (_shared/moderationQueue.ts), so the short columns
+// a card or a detail header shows come first and the long, free-form ones
+// (content, json) last. Otherwise enough harmless content could push a
+// violating summary past the part that is read.
+
 /** Table name, as the database function receives it (TG_TABLE_NAME). */
 export const PUBLIC_TEXT_COLUMNS: Record<string, string[]> = {
   prompts: [
     "title",
-    "description",
-    "content",
     "summary",
-    "example_output",
+    "description",
     "tags",
+    "category",
+    "example_output",
+    "content",
   ],
-  skills: ["title", "description", "content", "tags"],
-  prompt_kits: ["title", "description", "content", "tags"],
-  workflows: ["title", "description", "content", "json", "tags"],
+  skills: ["title", "description", "tags", "category", "content"],
+  prompt_kits: ["title", "description", "tags", "category", "content"],
+  workflows: [
+    "title",
+    "description",
+    "tags",
+    "filename",
+    "category",
+    "content",
+    "json",
+  ],
 };
 
 /** One column's value as text: arrays joined by a space, json as JSON. */
@@ -35,7 +50,9 @@ function columnText(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value;
   if (Array.isArray(value)) {
-    return value.map((v) => String(v)).join(" ");
+    return value
+      .map((v) => (typeof v === "string" ? v : JSON.stringify(v)))
+      .join(" ");
   }
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);

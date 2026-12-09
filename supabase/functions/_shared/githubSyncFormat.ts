@@ -123,12 +123,16 @@ export function normalizeBaseFolder(
 }
 
 /**
- * A slug is trusted in a file path only when it is words (any script) joined
- * by single hyphens. Anything else, such as `../../x?y=`, is user input that
- * a team member could have written into a shared item, and falls back to the
- * id.
+ * A slug is trusted in a file path unless it could change what the path
+ * means: empty, over the length cap, exactly `.` or `..`, or holding a slash,
+ * a backslash or a control character. Anything else, such as `../../x?y=`, is
+ * user input that a team member could have written into a shared item, and
+ * falls back to the id. Generated slugs keep curly quotes, dashes, emoji and
+ * combining marks, so the check is not a whitelist of letters: a stricter one
+ * renamed the files of ordinary titles. Every path segment is encoded when it
+ * is sent (contentsApiPath), so such characters are safe there.
  */
-const SAFE_SLUG = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
+const UNSAFE_SLUG = /[/\\\p{Cc}]/u;
 const MAX_SLUG_LENGTH = 200;
 
 export function isSafeSlug(slug: string | null | undefined): slug is string {
@@ -136,7 +140,9 @@ export function isSafeSlug(slug: string | null | undefined): slug is string {
     typeof slug === "string" &&
     slug.length > 0 &&
     slug.length <= MAX_SLUG_LENGTH &&
-    SAFE_SLUG.test(slug)
+    slug !== "." &&
+    slug !== ".." &&
+    !UNSAFE_SLUG.test(slug)
   );
 }
 

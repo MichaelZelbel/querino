@@ -93,10 +93,11 @@ Deno.test("buildPath never trusts a slug that is not plain words", () => {
     "../../../../../../repos/o/r/collaborators/mallory?x=",
     "a/b",
     "..",
-    "a b",
-    "a--b",
-    "-a",
-    "a?x=1",
+    "a\\b",
+    "a\u0000b",
+    "a\nb",
+    "",
+    ".",
     "a".repeat(201),
   ];
   for (const slug of bad) {
@@ -121,6 +122,24 @@ Deno.test(
     );
   },
 );
+
+Deno.test("buildPath keeps slugs generated from ordinary titles", () => {
+  for (const slug of [
+    "don’t-panic-—-a-guide",
+    "star-⭐-prompt",
+    "café-résumé",
+    "नमस्ते-दुनिया",
+    "สวัสดี-ชาวโลก",
+    "a?x=1",
+    "a b",
+  ]) {
+    assertEquals(
+      buildPath("", "prompt", { slug, id: ID }),
+      `prompts/${slug}-0123abcd.md`,
+      slug,
+    );
+  }
+});
 
 Deno.test("normalizeBaseFolder drops empty, dot and dot-dot segments", () => {
   assertEquals(normalizeBaseFolder("../../x//y/./z"), "x/y/z");
