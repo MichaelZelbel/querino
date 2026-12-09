@@ -4,6 +4,7 @@
  * Kept apart from feeds.ts, which needs the Supabase client, so a test can
  * build a sitemap from fixture rows and read what it lists.
  */
+import { artifactDetailPath } from "@/lib/artifactListColumns.ts";
 import { collectionPath } from "@/lib/collectionHead.ts";
 import type { SitemapSource } from "@/lib/publicArtifacts.ts";
 import { escapeXml } from "@/lib/rssFeed.ts";
@@ -31,14 +32,6 @@ export const SITEMAP_SOURCES = [
   { table: "collections", priority: "0.5" },
 ] as const satisfies readonly { table: SitemapSource; priority: string }[];
 
-const SLUG_PREFIX = {
-  blog_posts: "/blog",
-  prompts: "/prompts",
-  skills: "/skills",
-  workflows: "/workflows",
-  prompt_kits: "/prompt-kits",
-} as const;
-
 /**
  * Where one row's page lives, or null for a row without an address. A
  * collection's is the canonical its own page states (collectionPath).
@@ -50,7 +43,15 @@ export function sitemapPath(
   if (table === "collections") {
     return row.id ? collectionPath(escapeXml(row.id)) : null;
   }
-  return row.slug ? `${SLUG_PREFIX[table]}/${escapeXml(row.slug)}` : null;
+  if (!row.slug) return null;
+  // The slug is encoded for the address, then the whole path is made safe for
+  // XML. artifactDetailPath sends "new", "wizard" and id-shaped slugs to the
+  // address that reaches them.
+  const path =
+    table === "blog_posts"
+      ? `/blog/${encodeURIComponent(row.slug)}`
+      : artifactDetailPath(table, { slug: row.slug, id: row.id ?? "" });
+  return escapeXml(path);
 }
 
 /** Sitemap <lastmod> wants a date, not a timestamp. */

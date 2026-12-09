@@ -114,6 +114,7 @@ export async function buildSitemap(): Promise<string> {
     { loc: "/prompts", priority: "0.8", changefreq: "daily" },
     { loc: "/skills", priority: "0.8", changefreq: "daily" },
     { loc: "/workflows", priority: "0.8", changefreq: "daily" },
+    { loc: "/prompt-kits", priority: "0.8", changefreq: "daily" },
     { loc: "/docs", priority: "0.5", changefreq: "monthly" },
     { loc: "/community-guidelines", priority: "0.3", changefreq: "yearly" },
 

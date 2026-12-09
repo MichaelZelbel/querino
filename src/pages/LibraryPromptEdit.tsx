@@ -84,7 +84,10 @@ import { SaveStateBadge } from "@/components/editors/SaveStateBadge";
 import { invalidateArtifactQueries } from "@/lib/invalidateArtifactQueries";
 import { loadEditAccess } from "@/hooks/useCanEditArtifact";
 import { EditNotAllowed } from "@/components/editors/EditNotAllowed";
-import { artifactDetailSelect } from "@/lib/artifactListColumns";
+import {
+  artifactDetailPath,
+  artifactDetailSelect,
+} from "@/lib/artifactListColumns";
 import { CreatorLinkEditor } from "@/components/creatorLinks/CreatorLinkEditor";
 import { saveCreatorLinkAfterPublish } from "@/components/creatorLinks/saveCreatorLinkAfterPublish";
 import { useOwnCreatorLink } from "@/hooks/useCreatorLink";
@@ -764,7 +767,7 @@ export default function LibraryPromptEdit() {
           data.link,
         );
       }
-      navigate(`/prompts/${slug}`);
+      navigate(artifactDetailPath("prompts", { slug, id: promptId }));
     } catch (err) {
       console.error("Error publishing:", err);
       toast.error("Something went wrong. Please try again.");
@@ -924,7 +927,12 @@ export default function LibraryPromptEdit() {
 
               {prompt?.is_public ? (
                 <>
-                  <Link to={`/prompts/${slug}`}>
+                  <Link
+                    to={artifactDetailPath("prompts", {
+                      slug: prompt.slug || slug || "",
+                      id: prompt.id,
+                    })}
+                  >
                     <Button variant="outline" className="gap-2">
                       <Eye className="h-4 w-4" />
                       View Public Page

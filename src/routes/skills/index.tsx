@@ -21,7 +21,7 @@ function RouteComponent() {
     <ArtifactIndex
       heading="All Public Skills"
       intro="Every skill shared publicly on Querino, in alphabetical order."
-      basePath="/skills"
+      table="skills"
       entries={Route.useLoaderData()}
     />
   );

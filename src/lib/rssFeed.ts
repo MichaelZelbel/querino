@@ -13,6 +13,8 @@
  *   gated in a later release must not be readable through the feed.
  */
 
+import { artifactDetailPath } from "@/lib/artifactListColumns.ts";
+
 export type RssSource =
   "prompts" | "skills" | "workflows" | "prompt_kits" | "blog_posts";
 
@@ -53,13 +55,32 @@ const KIND_LABEL: Record<RssSource, string> = {
   blog_posts: "Blog post",
 };
 
+// XML 1.0 allows tab, line feed, carriage return and the characters from space
+// up, minus surrogates and U+FFFE/U+FFFF. Anything else (U+0001 to U+0008,
+// U+000B, U+000C, U+000E to U+001F, a lone surrogate) makes the whole document
+// unparseable for every reader, so one odd title could break the feed.
+const XML_FORBIDDEN =
+  /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+
+/** Text safe inside an XML 1.0 element or attribute: forbidden characters removed, markup escaped. */
 export function escapeXml(str: string): string {
   return str
+    .replace(XML_FORBIDDEN, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+// Where an item lives. A slug such as "wizard" or "new", or one shaped like an
+// id, is not at /<kind>/<slug>: artifactDetailPath knows the address that
+// reaches it.
+function feedItemPath(source: RssSource, slug: string): string {
+  if (source === "blog_posts") {
+    return `${RSS_PATH_PREFIX[source]}/${encodeURIComponent(slug)}`;
+  }
+  return artifactDetailPath(source, { slug, id: "" });
 }
 
 /** Whether a row may be shown to a logged-out visitor at all. */
@@ -136,7 +157,7 @@ export function rssItems(
       items.push({
         source,
         title: row.title!.trim(),
-        link: `${origin}${RSS_PATH_PREFIX[source]}/${encodeURIComponent(row.slug!)}`,
+        link: `${origin}${feedItemPath(source, row.slug!)}`,
         summary: plainSummary(row.summary || row.description),
         author: row.author?.display_name?.trim() || "Anonymous",
         date,

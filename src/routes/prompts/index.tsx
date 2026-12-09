@@ -21,7 +21,7 @@ function RouteComponent() {
     <ArtifactIndex
       heading="All Public Prompts"
       intro="Every prompt shared publicly on Querino, in alphabetical order."
-      basePath="/prompts"
+      table="prompts"
       entries={Route.useLoaderData()}
     />
   );

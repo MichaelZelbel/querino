@@ -136,7 +136,7 @@ Deno.test("the artifact entries are unchanged by the new source", () => {
   assertStringIncludes(
     xml,
     `<url>
-    <loc>${ORIGIN}/prompts/a&amp;b</loc>
+    <loc>${ORIGIN}/prompts/a%26b</loc>
     <lastmod>2026-11-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
