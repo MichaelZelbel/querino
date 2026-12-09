@@ -275,6 +275,13 @@ export async function createEmbedding(
   );
 }
 
+/** The columns an artifact's embedding is made from, for every artifact type. */
+export const EMBED_TEXT_FIELDS: readonly string[] = [
+  "title",
+  "description",
+  "content",
+];
+
 /** The text an artifact is embedded from. One definition, so the backfill and
  *  any future caller cannot drift apart and re-embed the same row forever. */
 export function embeddableText(

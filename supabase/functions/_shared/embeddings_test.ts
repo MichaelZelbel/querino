@@ -1,6 +1,7 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   MAX_INPUT_CHARS,
+  EMBED_TEXT_FIELDS,
   embeddableText,
   statusBlamesInput,
   truncateToTokenBudget,
@@ -227,3 +228,14 @@ Deno.test(
     assertEquals(result.totalTokens, 3);
   },
 );
+
+Deno.test("an item is embedded from its own columns, never from a caller's text", () => {
+  const row = {
+    author_id: "someone",
+    title: "T",
+    description: "D",
+    content: "C",
+    embedding: "ignored",
+  };
+  assertEquals(embeddableText(row, EMBED_TEXT_FIELDS), "T\n\nD\n\nC");
+});

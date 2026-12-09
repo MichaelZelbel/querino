@@ -13,7 +13,9 @@ import {
   getServiceClient,
 } from "../_shared/llm.ts";
 import {
+  EMBED_TEXT_FIELDS,
   EMBEDDING_DIMENSIONS,
+  embeddableText,
   embedAndCharge,
   type LedgerClient,
 } from "../_shared/embeddings.ts";
@@ -47,11 +49,16 @@ Deno.serve(async (req) => {
 
     // 2. Input
     const body = await req.json().catch(() => ({}));
-    const text = typeof body?.text === "string" ? body.text : "";
+    // With an itemId the text is the item's own, read below. The body's text
+    // is used only for a query-only call (no itemId): until 2026-12-09 it was
+    // embedded and stored for the item, so an author could give their item the
+    // vector of someone else's popular prompt and rank first in semantic
+    // search and "similar items".
+    let text = typeof body?.text === "string" ? body.text : "";
     const itemType = body?.itemType as ItemType | undefined;
     const itemId = body?.itemId as string | undefined;
 
-    if (!text.trim()) {
+    if (!itemId && !text.trim()) {
       return json({ error: "Missing 'text'" }, 400);
     }
     if (itemType && !VALID_TYPES.includes(itemType)) {
@@ -95,9 +102,9 @@ Deno.serve(async (req) => {
       prompt_kit: "prompt_kits",
     };
     if (itemType && itemId) {
-      const { data: owner, error: ownErr } = await sb
+      const { data: ownerRow, error: ownErr } = await sb
         .from(TABLES[itemType])
-        .select("author_id")
+        .select(["author_id", ...EMBED_TEXT_FIELDS].join(", "))
         .eq("id", itemId)
         .maybeSingle();
 
@@ -105,11 +112,16 @@ Deno.serve(async (req) => {
         console.error("[generate-embedding] ownership lookup failed:", ownErr);
         return json({ error: "Failed to verify ownership" }, 500);
       }
+      const owner = ownerRow as unknown as Record<string, unknown> | null;
       if (!owner) {
         return json({ error: "Item not found" }, 404);
       }
       if (owner.author_id !== userId) {
         return json({ error: "Forbidden: you do not own this item" }, 403);
+      }
+      text = embeddableText(owner, EMBED_TEXT_FIELDS);
+      if (!text.trim()) {
+        return json({ error: "This item has no text to embed" }, 400);
       }
     }
 
