@@ -24,7 +24,21 @@ export const LINK_MAX_REDIRECTS = 3;
 export const LINK_EXCERPT_CHARS = 1_500;
 const LINK_SUMMARY_FIELD_CHARS = 300;
 
-const USER_AGENT = "QuerinoLinkCheck/1.0 (+https://querino.ai)";
+// An ordinary desktop browser, on purpose: a site that serves the checker a
+// harmless page and its visitors something else, or that answers an honest
+// robot with 403, would otherwise get through or be refused unfairly.
+const USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const ACCEPT =
+  "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
+/** The reason shown for, and recognised on, a link that answers with a file. */
+export const NOT_WEB_PAGE_REASON =
+  "the link goes to a file or other content, not to a web page";
+const PAGE_CONTENT_TYPES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "text/plain",
+]);
 const BLOCKED_HOSTNAMES = new Set(["localhost", "metadata.google.internal"]);
 
 export type LinkPage =
@@ -38,7 +52,8 @@ export type LinkPage =
       excerpt: string;
     }
   // `reason` is shown to the author, so it never quotes the response.
-  | { ok: false; reason: string };
+  // `notWebPage`: it answered, with a file or other non-page content.
+  | { ok: false; reason: string; notWebPage?: boolean };
 
 export interface LinkFetchDeps {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
@@ -47,7 +62,14 @@ export interface LinkFetchDeps {
   timeoutMs?: number;
 }
 
-class Refused extends Error {}
+class Refused extends Error {
+  constructor(
+    message: string,
+    readonly notWebPage = false,
+  ) {
+    super(message);
+  }
+}
 
 // ---------------------------------------------------------------- addresses
 
@@ -311,7 +333,8 @@ export async function fetchLinkPage(
         signal,
         headers: {
           "User-Agent": USER_AGENT,
-          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",
+          Accept: ACCEPT,
+          "Accept-Language": "en-US,en;q=0.9",
         },
       });
 
@@ -335,6 +358,11 @@ export async function fetchLinkPage(
         .split(";")[0]
         .trim()
         .toLowerCase();
+      // A missing header is read as a page, as a browser would sniff it.
+      if (contentType && !PAGE_CONTENT_TYPES.has(contentType)) {
+        await res.body?.cancel().catch(() => {});
+        throw new Refused(NOT_WEB_PAGE_REASON, true);
+      }
       const body = await readCapped(res, LINK_FETCH_MAX_BYTES);
       const summary =
         contentType === "text/html" || contentType === "application/xhtml+xml"
@@ -356,7 +384,11 @@ export async function fetchLinkPage(
       };
     }
   } catch (e) {
-    if (e instanceof Refused) return { ok: false, reason: e.message };
+    if (e instanceof Refused) {
+      return e.notWebPage
+        ? { ok: false, reason: e.message, notWebPage: true }
+        : { ok: false, reason: e.message };
+    }
     if (signal.aborted) {
       return { ok: false, reason: "the page did not answer in time" };
     }

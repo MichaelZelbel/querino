@@ -23,6 +23,7 @@ import {
 } from "../_shared/prompts/ai-moderate-content.ts";
 import {
   decideLinkOutcome,
+  shieldsLaterStrike,
   linkClassifierInput,
 } from "../_shared/creatorLinkCheck.ts";
 import { fetchLinkPage } from "../_shared/linkFetch.ts";
@@ -478,6 +479,48 @@ async function sendViolationEmail(
   }
 }
 
+// True when another link of this author with the same address is already
+// rejected for what the page is. A link rejected as "not a web page" never
+// struck, so it does not shield later rejections. The address is compared as
+// stored; the author is read from the item each candidate sits under.
+async function authorHasRejectedLink(
+  serviceClient: SupabaseClient,
+  link: { id: string; url: string },
+  authorId: string | null,
+): Promise<boolean> {
+  if (!authorId) return false;
+  const { data, error } = await serviceClient
+    .from("creator_links")
+    .select("item_type, item_id, reason")
+    .eq("url", link.url)
+    .eq("status", "rejected")
+    .neq("id", link.id)
+    .limit(50);
+  if (error) {
+    throw new Error(`Failed to look up rejected links: ${error.message}`);
+  }
+  for (const other of data ?? []) {
+    if (!shieldsLaterStrike(other)) continue;
+    const target = MODERATED[other.item_type];
+    if (!target) continue;
+    const { data: row, error: rowErr } = await serviceClient
+      .from(target.table)
+      .select(target.author)
+      .eq("id", other.item_id)
+      .maybeSingle();
+    if (rowErr) {
+      throw new Error(`Failed to load ${other.item_type}: ${rowErr.message}`);
+    }
+    if (
+      (row as unknown as Record<string, unknown> | null)?.[target.author] ===
+      authorId
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // A creator link's queue row (item_type 'creator_link', item_id the link's
 // id, filed by enqueue_creator_link_check, 20261119140000): fetch the page
 // behind the guard, classify it, and write approved, rejected or unreachable.
@@ -500,7 +543,9 @@ async function checkCreatorLink(
 
   const { data: link, error: linkErr } = await serviceClient
     .from("creator_links")
-    .select("id, item_type, item_id, url, label, check_failures")
+    .select(
+      "id, item_type, item_id, url, label, status, approved_at, check_failures",
+    )
     .eq("id", item.item_id)
     .maybeSingle();
   if (linkErr) {
@@ -519,8 +564,42 @@ async function checkCreatorLink(
     );
   }
 
+  // A suspended author's link is never approved. One that is not approved yet
+  // is not fetched and is stamped as looked at, so the sweep does not file it
+  // again every hour. An approved one is re-checked as usual: that can only
+  // hide it, never show it.
+  const { data: suspension, error: suspErr } = await serviceClient
+    .from("user_suspensions")
+    .select("suspended, suspended_until")
+    .eq("user_id", item.user_id)
+    .maybeSingle();
+  if (suspErr) {
+    throw new Error(
+      `Failed to read suspension of ${item.user_id}: ${suspErr.message}`,
+    );
+  }
+  if (
+    link.status !== "approved" &&
+    suspension?.suspended &&
+    (!suspension.suspended_until ||
+      new Date(suspension.suspended_until).getTime() > Date.now())
+  ) {
+    const { error: stampErr } = await serviceClient
+      .from("creator_links")
+      .update({ checked_at: new Date().toISOString() })
+      .eq("id", link.id)
+      .eq("url", link.url)
+      .eq("label", link.label);
+    if (stampErr) {
+      throw new Error(
+        `Failed to stamp creator link ${link.id}: ${stampErr.message}`,
+      );
+    }
+    return reviewed("Not checked: the author's account is suspended");
+  }
+
   const page = await fetchLinkPage(link.url);
-  const outcome = decideLinkOutcome(
+  let outcome = decideLinkOutcome(
     page.ok
       ? {
           reachable: true,
@@ -531,11 +610,27 @@ async function checkCreatorLink(
             },
           ),
         }
-      : { reachable: false, reason: page.reason },
+      : {
+          reachable: false,
+          reason: page.reason,
+          notWebPage: page.notWebPage,
+        },
     link.check_failures ?? 0,
     CONFIDENCE_AUTO_UNPUBLISH,
     new Date(),
+    // A strike is for an address the author submitted and that never passed a
+    // check. A re-check of one that was approved once (a lapsed domain) hides
+    // the link without one.
+    { firstCheck: !link.approved_at, sameAddressAlreadyRejected: false },
   );
+  // One address strikes an author at most once. Looked up only when a strike
+  // is about to be given.
+  if (
+    outcome.strike &&
+    (await authorHasRejectedLink(serviceClient, link, owner.author_id))
+  ) {
+    outcome = { ...outcome, strike: false };
+  }
   console.log(`Item ${item.id}: creator link ${link.id} ${outcome.kind}`);
 
   // Only the link that was checked: when the author changed it meanwhile,
@@ -589,11 +684,13 @@ async function checkCreatorLink(
   });
 
   try {
-    const strike = await incrementStrike(serviceClient, item.user_id);
-    if (strike.suspended) {
-      console.log(
-        `User ${item.user_id} suspended after ${strike.strikeCount} strikes`,
-      );
+    if (outcome.strike) {
+      const strike = await incrementStrike(serviceClient, item.user_id);
+      if (strike.suspended) {
+        console.log(
+          `User ${item.user_id} suspended after ${strike.strikeCount} strikes`,
+        );
+      }
     }
     await sendViolationEmail(
       item.user_id,

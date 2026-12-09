@@ -21,7 +21,7 @@ function RouteComponent() {
     <ArtifactIndex
       heading="All Public Workflows"
       intro="Every workflow shared publicly on Querino, in alphabetical order."
-      basePath="/workflows"
+      table="workflows"
       entries={Route.useLoaderData()}
     />
   );

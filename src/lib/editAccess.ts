@@ -1,5 +1,5 @@
 import {
-  ARTIFACT_DETAIL_ROUTE,
+  artifactDetailPath,
   ARTIFACT_PUBLIC_COLUMN,
   type ArtifactListTable,
 } from "@/lib/artifactListColumns.ts";
@@ -67,7 +67,7 @@ export function decideEditAccess(
   return {
     kind: "denied",
     backTo: row?.[ARTIFACT_PUBLIC_COLUMN[table]]
-      ? ARTIFACT_DETAIL_ROUTE[table].replace("$slug", row.slug)
+      ? artifactDetailPath(table, { slug: row.slug, id: "" })
       : "/library",
   };
 }

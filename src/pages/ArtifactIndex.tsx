@@ -1,14 +1,18 @@
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { Link } from "@/lib/router-compat";
+import {
+  artifactDetailPath,
+  type ArtifactListTable,
+} from "@/lib/artifactListColumns";
 import type { PublicIndexEntry } from "@/lib/route-loaders";
 import { useRestoreScrollBeforePaint } from "@/hooks/useRestoreScrollBeforePaint";
 
 interface ArtifactIndexProps {
   heading: string;
   intro: string;
-  /** URL prefix of the detail pages, for example "/prompts". */
-  basePath: string;
+  /** Which kind of artifact the list shows; its detail pages are found through artifactDetailPath. */
+  table: ArtifactListTable;
   entries: PublicIndexEntry[];
 }
 
@@ -28,7 +32,7 @@ interface ArtifactIndexProps {
 export default function ArtifactIndex({
   heading,
   intro,
-  basePath,
+  table,
   entries,
 }: ArtifactIndexProps) {
   // Back from an entry paints the list where the visitor left it (#75).
@@ -52,7 +56,7 @@ export default function ArtifactIndex({
             {entries.map((entry) => (
               <li key={entry.slug}>
                 <Link
-                  to={`${basePath}/${entry.slug}`}
+                  to={artifactDetailPath(table, { slug: entry.slug, id: "" })}
                   className="font-medium text-primary hover:underline"
                 >
                   {entry.title}

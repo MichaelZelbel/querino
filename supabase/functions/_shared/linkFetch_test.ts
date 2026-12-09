@@ -340,3 +340,54 @@ Deno.test(
     }
   },
 );
+
+Deno.test("the request looks like an ordinary desktop browser", async () => {
+  const { deps, requests } = stubWeb({
+    "https://www.example.com/": html("<p>hi</p>"),
+  });
+  await fetchLinkPage("https://www.example.com/", deps);
+  const headers = requests[0].init.headers as Record<string, string>;
+  assertStringIncludes(headers["User-Agent"], "Mozilla/5.0");
+  assertStringIncludes(headers["User-Agent"], "Chrome/");
+  assertEquals(headers["User-Agent"].includes("Querino"), false);
+  assertStringIncludes(headers["Accept"], "text/html");
+});
+
+Deno.test(
+  "a download is not a web page: refused with that reason and flagged",
+  async () => {
+    for (const type of [
+      "application/vnd.android.package-archive",
+      "application/octet-stream",
+      "application/pdf",
+      "image/png",
+    ]) {
+      const { deps } = stubWeb({
+        "https://www.example.com/app": {
+          status: 200,
+          headers: { "content-type": type },
+          body: "MZ binary",
+        },
+      });
+      const page = await fetchLinkPage("https://www.example.com/app", deps);
+      assertEquals(page.ok, false, type);
+      if (page.ok) continue;
+      assertEquals(page.notWebPage, true, type);
+      assertStringIncludes(page.reason, "not to a web page");
+    }
+  },
+);
+
+Deno.test("plain text and xhtml still count as pages", async () => {
+  for (const type of ["text/plain; charset=utf-8", "application/xhtml+xml"]) {
+    const { deps } = stubWeb({
+      "https://www.example.com/": {
+        status: 200,
+        headers: { "content-type": type },
+        body: "hello",
+      },
+    });
+    const page = await fetchLinkPage("https://www.example.com/", deps);
+    assertEquals(page.ok, true, type);
+  }
+});

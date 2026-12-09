@@ -7,6 +7,7 @@ import {
   CREATOR_LINK_URL_MAX,
   creatorLinkDomain,
   creatorLinkLabelLength,
+  creatorLinkNeedsWrite,
   creatorLinkPrefill,
   ITEM_TYPE_OF_TABLE,
   normalizeCreatorLinkUrl,
@@ -126,5 +127,28 @@ Deno.test(
     assertEquals(inList("status"), new Set(CREATOR_LINK_STATUSES));
     assertEquals(maxOf("label"), CREATOR_LINK_LABEL_MAX);
     assertEquals(maxOf("url"), CREATOR_LINK_URL_MAX);
+  },
+);
+
+Deno.test(
+  "publishing writes the link only when the box differs from the link that was loaded",
+  () => {
+    const stored = { url: "https://mine.example/", label: "My tool" };
+    // Nothing changed: nothing is written, so a stored link is not sent back to review.
+    assertEquals(creatorLinkNeedsWrite(stored, { ...stored }), false);
+    // Changed address or name: written.
+    assertEquals(
+      creatorLinkNeedsWrite(stored, { ...stored, url: "https://new.example/" }),
+      true,
+    );
+    assertEquals(
+      creatorLinkNeedsWrite(stored, { ...stored, label: "Other" }),
+      true,
+    );
+    // A loaded link and a deliberately emptied box: removed.
+    assertEquals(creatorLinkNeedsWrite(stored, null), true);
+    // No link stored (the read succeeded): a new link is written, an empty box is not.
+    assertEquals(creatorLinkNeedsWrite(null, stored), true);
+    assertEquals(creatorLinkNeedsWrite(null, null), false);
   },
 );

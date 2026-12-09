@@ -35,20 +35,25 @@ export function CreatorLinkEditor({
 }: CreatorLinkEditorProps) {
   const { profile } = useAuthContext();
   const queryClient = useQueryClient();
-  const { data: stored, isLoading } = useOwnCreatorLink(itemType, itemId, true);
+  const {
+    data: stored,
+    isLoading,
+    isError,
+    refetch,
+  } = useOwnCreatorLink(itemType, itemId, true);
   const [form, setForm] = useState<CreatorLinkForm>({ url: "", label: "" });
   const [errors, setErrors] = useState<CreatorLinkErrors>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || isError) return;
     setForm(
       stored
         ? { url: stored.url, label: stored.label }
         : creatorLinkPrefill(profile?.website),
     );
     setErrors({});
-  }, [isLoading, stored, profile?.website]);
+  }, [isLoading, isError, stored, profile?.website]);
 
   const save = async (next: CreatorLinkForm | null, done: string) => {
     setSaving(true);
@@ -87,6 +92,22 @@ export function CreatorLinkEditor({
     <div className="space-y-4 rounded-lg border border-border p-4">
       {isLoading ? (
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+      ) : isError ? (
+        // Without the stored link the box would show a guess, and saving it
+        // would replace or remove the real one.
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">
+            Your link could not be loaded, so it cannot be changed right now.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void refetch()}
+          >
+            Try again
+          </Button>
+        </div>
       ) : (
         <>
           <CreatorLinkFields
