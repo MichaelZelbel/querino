@@ -132,8 +132,12 @@ const SAFE_SLUG = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
 const MAX_SLUG_LENGTH = 200;
 
 export function isSafeSlug(slug: string | null | undefined): slug is string {
-  return typeof slug === "string" && slug.length > 0 &&
-    slug.length <= MAX_SLUG_LENGTH && SAFE_SLUG.test(slug);
+  return (
+    typeof slug === "string" &&
+    slug.length > 0 &&
+    slug.length <= MAX_SLUG_LENGTH &&
+    SAFE_SLUG.test(slug)
+  );
 }
 
 /**

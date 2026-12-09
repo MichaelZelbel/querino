@@ -229,13 +229,16 @@ Deno.test(
   },
 );
 
-Deno.test("an item is embedded from its own columns, never from a caller's text", () => {
-  const row = {
-    author_id: "someone",
-    title: "T",
-    description: "D",
-    content: "C",
-    embedding: "ignored",
-  };
-  assertEquals(embeddableText(row, EMBED_TEXT_FIELDS), "T\n\nD\n\nC");
-});
+Deno.test(
+  "an item is embedded from its own columns, never from a caller's text",
+  () => {
+    const row = {
+      author_id: "someone",
+      title: "T",
+      description: "D",
+      content: "C",
+      embedding: "ignored",
+    };
+    assertEquals(embeddableText(row, EMBED_TEXT_FIELDS), "T\n\nD\n\nC");
+  },
+);

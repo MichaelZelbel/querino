@@ -30,27 +30,28 @@ Deno.test("the SQL and TypeScript public text lists are the same", async () => {
   }
 });
 
-Deno.test("both trigger functions go through the one SQL function", async () => {
-  const sql = await Deno.readTextFile(MIGRATION);
-  for (
-    const fn of [
+Deno.test(
+  "both trigger functions go through the one SQL function",
+  async () => {
+    const sql = await Deno.readTextFile(MIGRATION);
+    for (const fn of [
       "refuse_publish_while_suspended",
       "enqueue_moderation_on_publish",
-    ]
-  ) {
-    const start = sql.indexOf(`FUNCTION public.${fn}()`);
-    assert(start >= 0, fn);
-    const body = sql.slice(start, sql.indexOf("$fn$;", start));
-    assert(
-      body.includes("artifact_public_text(TG_TABLE_NAME, to_jsonb(NEW))"),
-      fn,
-    );
-    assert(
-      !/NEW\.(title|description|content)\b/.test(body.replace(/--.*$/gm, "")),
-      fn,
-    );
-  }
-});
+    ]) {
+      const start = sql.indexOf(`FUNCTION public.${fn}()`);
+      assert(start >= 0, fn);
+      const body = sql.slice(start, sql.indexOf("$fn$;", start));
+      assert(
+        body.includes("artifact_public_text(TG_TABLE_NAME, to_jsonb(NEW))"),
+        fn,
+      );
+      assert(
+        !/NEW\.(title|description|content)\b/.test(body.replace(/--.*$/gm, "")),
+        fn,
+      );
+    }
+  },
+);
 
 Deno.test("every column a visitor can read is in the list", () => {
   assert(PUBLIC_TEXT_COLUMNS.prompts.includes("summary"));

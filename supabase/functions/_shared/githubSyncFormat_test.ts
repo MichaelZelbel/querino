@@ -108,16 +108,19 @@ Deno.test("buildPath never trusts a slug that is not plain words", () => {
   }
 });
 
-Deno.test("buildPath keeps ordinary and non-Latin slugs exactly as before", () => {
-  assertEquals(
-    buildPath("", "prompt", { slug: "my-prompt-2", id: ID }),
-    "prompts/my-prompt-2-0123abcd.md",
-  );
-  assertEquals(
-    buildPath("", "prompt", { slug: "привет-мир", id: ID }),
-    "prompts/привет-мир-0123abcd.md",
-  );
-});
+Deno.test(
+  "buildPath keeps ordinary and non-Latin slugs exactly as before",
+  () => {
+    assertEquals(
+      buildPath("", "prompt", { slug: "my-prompt-2", id: ID }),
+      "prompts/my-prompt-2-0123abcd.md",
+    );
+    assertEquals(
+      buildPath("", "prompt", { slug: "привет-мир", id: ID }),
+      "prompts/привет-мир-0123abcd.md",
+    );
+  },
+);
 
 Deno.test("normalizeBaseFolder drops empty, dot and dot-dot segments", () => {
   assertEquals(normalizeBaseFolder("../../x//y/./z"), "x/y/z");

@@ -26,10 +26,7 @@ import {
   linkClassifierInput,
 } from "../_shared/creatorLinkCheck.ts";
 import { fetchLinkPage } from "../_shared/linkFetch.ts";
-import {
-  joinColumnText,
-  PUBLIC_TEXT_COLUMNS,
-} from "../_shared/publicText.ts";
+import { joinColumnText, PUBLIC_TEXT_COLUMNS } from "../_shared/publicText.ts";
 import {
   classificationWindows,
   combineClassifications,
