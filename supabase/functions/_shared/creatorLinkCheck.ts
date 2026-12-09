@@ -13,7 +13,9 @@ import {
 } from "./moderationQueue.ts";
 
 export type LinkCheckResult =
-  | { reachable: false; reason: string }
+  // `notWebPage`: the address answered, but with a file or something else that
+  // is not a page. The link is not shown, and nobody is struck for it.
+  | { reachable: false; reason: string; notWebPage?: boolean }
   | { reachable: true; classification: AIClassification };
 
 export interface LinkOutcome {
@@ -32,9 +34,32 @@ export interface LinkOutcome {
     ai_confidence: number | null;
     ai_reason: string;
   };
-  /** A rejection is a violation like any other: a strike and the email. */
+  /** A rejection is a violation: the moderation event and the email. */
   enforce: boolean;
+  /**
+   * Whether the author also gets a strike (five suspend the account). Only a
+   * rejection of an address that is new or changed, and that none of the
+   * author's other links was already rejected for.
+   */
+  strike: boolean;
 }
+
+/** What the worker knows about the link beyond the page. */
+export interface LinkCheckContext {
+  /**
+   * True when this is the first check of the address the author submitted (the
+   * link is still 'pending'). False for a re-check of an address that was
+   * already checked: a domain that lapses later is no new act of the author.
+   */
+  firstCheck: boolean;
+  /** True when another link of the same author with the same address is already rejected. */
+  sameAddressAlreadyRejected: boolean;
+}
+
+const FIRST_CHECK: LinkCheckContext = {
+  firstCheck: true,
+  sameAddressAlreadyRejected: false,
+};
 
 /**
  * The outcome of one check. An unreachable page is not a violation; it only
@@ -47,8 +72,29 @@ export function decideLinkOutcome(
   previousFailures: number,
   threshold: number,
   now: Date,
+  context: LinkCheckContext = FIRST_CHECK,
 ): LinkOutcome {
   const checked_at = now.toISOString();
+
+  if (!result.reachable && result.notWebPage) {
+    return {
+      kind: "rejected",
+      link: {
+        status: "rejected",
+        reason: result.reason,
+        checked_at,
+        check_failures: 0,
+      },
+      queue: {
+        status: "reviewed",
+        ai_category: "not_a_web_page",
+        ai_confidence: null,
+        ai_reason: `Not classified: ${result.reason}`,
+      },
+      enforce: false,
+      strike: false,
+    };
+  }
 
   if (!result.reachable) {
     return {
@@ -66,6 +112,7 @@ export function decideLinkOutcome(
         ai_reason: `Not classified: ${result.reason}`,
       },
       enforce: false,
+      strike: false,
     };
   }
 
@@ -89,6 +136,7 @@ export function decideLinkOutcome(
         ai_reason: c.reason,
       },
       enforce: true,
+      strike: context.firstCheck && !context.sameAddressAlreadyRejected,
     };
   }
 
@@ -102,6 +150,7 @@ export function decideLinkOutcome(
       ai_reason: c.reason,
     },
     enforce: false,
+    strike: false,
   };
 }
 
@@ -117,6 +166,7 @@ export function linkClassifierInput(
   return [
     `Link name: ${unfenced(label) || "(none)"}`,
     `Final domain: ${unfenced(page.finalDomain)}`,
+    `Final address: ${unfenced(page.finalUrl)}`,
     "<<<PAGE TEXT",
     `Content type: ${unfenced(page.contentType) || "(unknown)"}`,
     `Page title: ${unfenced(page.title) || "(none)"}`,

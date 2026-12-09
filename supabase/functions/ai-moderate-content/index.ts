@@ -478,6 +478,32 @@ async function sendViolationEmail(
   }
 }
 
+// True when another link of this author with the same address is already
+// rejected. The address is compared as stored; the author is read from the
+// item each candidate sits under.
+async function authorHasRejectedLink(
+  serviceClient: SupabaseClient,
+  link: { id: string; url: string },
+  authorId: string | null,
+): Promise<boolean> {
+  if (!authorId) return false;
+  const { data, error } = await serviceClient
+    .from("creator_links")
+    .select("item_type, item_id")
+    .eq("url", link.url)
+    .eq("status", "rejected")
+    .neq("id", link.id)
+    .limit(50);
+  if (error) {
+    throw new Error(`Failed to look up rejected links: ${error.message}`);
+  }
+  for (const other of data ?? []) {
+    const o = await loadArtifact(serviceClient, other.item_type, other.item_id);
+    if (o?.author_id === authorId) return true;
+  }
+  return false;
+}
+
 // A creator link's queue row (item_type 'creator_link', item_id the link's
 // id, filed by enqueue_creator_link_check, 20261119140000): fetch the page
 // behind the guard, classify it, and write approved, rejected or unreachable.
@@ -500,7 +526,7 @@ async function checkCreatorLink(
 
   const { data: link, error: linkErr } = await serviceClient
     .from("creator_links")
-    .select("id, item_type, item_id, url, label, check_failures")
+    .select("id, item_type, item_id, url, label, status, check_failures")
     .eq("id", item.item_id)
     .maybeSingle();
   if (linkErr) {
@@ -519,6 +545,35 @@ async function checkCreatorLink(
     );
   }
 
+  // A suspended author's link is never approved: it stays as it is (not
+  // shown) and is not fetched.
+  const { data: suspension, error: suspErr } = await serviceClient
+    .from("user_suspensions")
+    .select("suspended, suspended_until")
+    .eq("user_id", item.user_id)
+    .maybeSingle();
+  if (suspErr) {
+    throw new Error(
+      `Failed to read suspension of ${item.user_id}: ${suspErr.message}`,
+    );
+  }
+  if (
+    suspension?.suspended &&
+    (!suspension.suspended_until ||
+      new Date(suspension.suspended_until).getTime() > Date.now())
+  ) {
+    return reviewed("Not checked: the author's account is suspended");
+  }
+
+  // A strike is for what the author just submitted. A re-check of an address
+  // that was already checked (a lapsed domain, a changed page) hides the link
+  // without one, and one address strikes at most once per author.
+  const sameAddressAlreadyRejected = await authorHasRejectedLink(
+    serviceClient,
+    link,
+    owner.author_id,
+  );
+
   const page = await fetchLinkPage(link.url);
   const outcome = decideLinkOutcome(
     page.ok
@@ -531,10 +586,18 @@ async function checkCreatorLink(
             },
           ),
         }
-      : { reachable: false, reason: page.reason },
+      : {
+          reachable: false,
+          reason: page.reason,
+          notWebPage: page.notWebPage,
+        },
     link.check_failures ?? 0,
     CONFIDENCE_AUTO_UNPUBLISH,
     new Date(),
+    {
+      firstCheck: link.status === "pending",
+      sameAddressAlreadyRejected,
+    },
   );
   console.log(`Item ${item.id}: creator link ${link.id} ${outcome.kind}`);
 
@@ -589,11 +652,13 @@ async function checkCreatorLink(
   });
 
   try {
-    const strike = await incrementStrike(serviceClient, item.user_id);
-    if (strike.suspended) {
-      console.log(
-        `User ${item.user_id} suspended after ${strike.strikeCount} strikes`,
-      );
+    if (outcome.strike) {
+      const strike = await incrementStrike(serviceClient, item.user_id);
+      if (strike.suspended) {
+        console.log(
+          `User ${item.user_id} suspended after ${strike.strikeCount} strikes`,
+        );
+      }
     }
     await sendViolationEmail(
       item.user_id,

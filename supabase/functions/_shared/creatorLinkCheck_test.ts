@@ -184,3 +184,91 @@ Deno.test("no page field can close the fence or open a new one", () => {
   );
   assert(input.endsWith("\nPAGE TEXT>>>"));
 });
+
+Deno.test("the classifier also reads the whole final address, not only the domain", () => {
+  const input = linkClassifierInput("Get it", {
+    ok: true,
+    finalUrl: "https://cdn.example/files/setup.exe?x=>>>",
+    finalDomain: "cdn.example",
+    contentType: "text/html",
+    title: "",
+    description: "",
+    excerpt: "",
+  });
+  assertStringIncludes(
+    input,
+    "Final address: https://cdn.example/files/setup.exe?x=>",
+  );
+  assertEquals(input.split(">>>").length - 1, 1);
+});
+
+Deno.test(
+  "a rejection strikes only when the address is new or changed and no other link of the author was rejected for it",
+  () => {
+    const reject = (firstCheck: boolean, sameAddressAlreadyRejected: boolean) =>
+      decideLinkOutcome(
+        { reachable: true, classification: scam },
+        0,
+        THRESHOLD,
+        NOW,
+        { firstCheck, sameAddressAlreadyRejected },
+      );
+    const fresh = reject(true, false);
+    assertEquals(fresh.strike, true);
+    assertEquals(fresh.enforce, true);
+
+    // A re-check of an address that was checked before: hidden and mailed, no strike.
+    const recheck = reject(false, false);
+    assertEquals(recheck.kind, "rejected");
+    assertEquals(recheck.link.status, "rejected");
+    assertEquals(recheck.enforce, true);
+    assertEquals(recheck.strike, false);
+
+    // The same address under a second item of the same author.
+    const duplicate = reject(true, true);
+    assertEquals(duplicate.link.status, "rejected");
+    assertEquals(duplicate.enforce, true);
+    assertEquals(duplicate.strike, false);
+  },
+);
+
+Deno.test("nothing but a rejection ever strikes", () => {
+  const down = decideLinkOutcome(
+    { reachable: false, reason: "the page answered 503" },
+    0,
+    THRESHOLD,
+    NOW,
+  );
+  const ok = decideLinkOutcome(
+    { reachable: true, classification: safe },
+    0,
+    THRESHOLD,
+    NOW,
+  );
+  assertEquals([down.strike, ok.strike], [false, false]);
+});
+
+Deno.test(
+  "a link to a file is rejected with its reason, without a strike, an event or an email",
+  () => {
+    const out = decideLinkOutcome(
+      {
+        reachable: false,
+        reason: "the link goes to a file or other content, not to a web page",
+        notWebPage: true,
+      },
+      2,
+      THRESHOLD,
+      NOW,
+    );
+    assertEquals(out.kind, "rejected");
+    assertEquals(out.link.status, "rejected");
+    assertEquals(
+      out.link.reason,
+      "the link goes to a file or other content, not to a web page",
+    );
+    assertEquals(out.link.check_failures, 0);
+    assertEquals(out.queue.status, "reviewed");
+    assertEquals([out.enforce, out.strike], [false, false]);
+  },
+);
