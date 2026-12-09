@@ -143,6 +143,15 @@ BEGIN
              public.creator_link_item_author(l.item_type, l.item_id) AS author
         FROM public.creator_links l
        WHERE public.is_item_public(l.item_type, l.item_id)
+         -- A suspended author's link that is not approved is never fetched
+         -- (ai-moderate-content), so it is not filed. An approved one is still
+         -- re-checked, which can only hide it.
+         AND (l.status = 'approved' OR NOT EXISTS (
+               SELECT 1 FROM public.user_suspensions s
+                WHERE s.user_id = public.creator_link_item_author(l.item_type, l.item_id)
+                  AND s.suspended
+                  AND (s.suspended_until IS NULL OR s.suspended_until > now())
+             ))
          AND NOT EXISTS (
                SELECT 1 FROM public.moderation_review_queue q
                 WHERE q.item_type = 'creator_link'

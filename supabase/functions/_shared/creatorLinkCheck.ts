@@ -6,11 +6,24 @@
 // status it had (a new link stays 'pending', so it is neither shown nor a
 // strike).
 
-import type { LinkPage } from "./linkFetch.ts";
+import { type LinkPage, NOT_WEB_PAGE_REASON } from "./linkFetch.ts";
 import {
   moderationCategoryLabel,
   type AIClassification,
 } from "./moderationQueue.ts";
+
+const FINAL_ADDRESS_CHARS = 300;
+
+/**
+ * Whether an already rejected link of the author, with the same address,
+ * means this one need not strike again. A link rejected as "not a web page"
+ * never struck, so it must not shield a later rejection of the page itself.
+ */
+export function shieldsLaterStrike(rejectedLink: {
+  reason: string | null;
+}): boolean {
+  return rejectedLink.reason !== NOT_WEB_PAGE_REASON;
+}
 
 export type LinkCheckResult =
   // `notWebPage`: the address answered, but with a file or something else that
@@ -26,6 +39,8 @@ export interface LinkOutcome {
     reason: string | null;
     checked_at: string;
     check_failures: number;
+    /** Set only when the link is approved: the address has passed a check once. */
+    approved_at?: string;
   };
   /** The patch for the moderation_review_queue row. */
   queue: {
@@ -47,9 +62,11 @@ export interface LinkOutcome {
 /** What the worker knows about the link beyond the page. */
 export interface LinkCheckContext {
   /**
-   * True when this is the first check of the address the author submitted (the
-   * link is still 'pending'). False for a re-check of an address that was
-   * already checked: a domain that lapses later is no new act of the author.
+   * True when this address has never been approved (creator_links.approved_at
+   * is null): the author is answerable for what they just submitted. False for
+   * a re-check of an address that was approved once: a domain that lapses
+   * later is no new act of the author. A link that was only unreachable, or
+   * rejected as not a web page, was never approved, so it can still strike.
    */
   firstCheck: boolean;
   /** True when another link of the same author with the same address is already rejected. */
@@ -142,7 +159,13 @@ export function decideLinkOutcome(
 
   return {
     kind: "approved",
-    link: { status: "approved", reason: null, checked_at, check_failures: 0 },
+    link: {
+      status: "approved",
+      reason: null,
+      checked_at,
+      check_failures: 0,
+      approved_at: checked_at,
+    },
     queue: {
       status: "reviewed",
       ai_category: c.category || "none",
@@ -157,7 +180,8 @@ export function decideLinkOutcome(
 /**
  * What the classifier reads for one link: its name, judged with the text
  * categories, and the page, judged as a destination. Everything the page
- * supplied sits inside the fence, and no field can close it early.
+ * owner chose sits inside the fence (the final address too: a redirect target
+ * is theirs), each field capped, and no field can close it early.
  */
 export function linkClassifierInput(
   label: string,
@@ -166,9 +190,9 @@ export function linkClassifierInput(
   return [
     `Link name: ${unfenced(label) || "(none)"}`,
     `Final domain: ${unfenced(page.finalDomain)}`,
-    `Final address: ${unfenced(page.finalUrl)}`,
     "<<<PAGE TEXT",
     `Content type: ${unfenced(page.contentType) || "(unknown)"}`,
+    `Final address: ${unfenced(page.finalUrl).slice(0, FINAL_ADDRESS_CHARS)}`,
     `Page title: ${unfenced(page.title) || "(none)"}`,
     `Meta description: ${unfenced(page.description) || "(none)"}`,
     unfenced(page.excerpt) || "(no visible text)",
