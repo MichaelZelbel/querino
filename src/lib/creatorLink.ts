@@ -131,6 +131,23 @@ export function creatorLinkPrefill(
   return { url: normalizeCreatorLinkUrl(website) ?? "", label: "" };
 }
 
+/**
+ * Whether publishing must write the link box's content to the database.
+ * `loaded` is the stored link as it was actually read: a link, or null for "the
+ * read succeeded and there is none". When the read failed there is nothing to
+ * compare with and the caller must not write at all (never call this then):
+ * an empty box would delete a link and its click history, a prefilled one would
+ * replace it and send it back to review.
+ */
+export function creatorLinkNeedsWrite(
+  loaded: CreatorLinkForm | null,
+  submitted: CreatorLinkForm | null,
+): boolean {
+  if (!loaded) return submitted !== null;
+  if (!submitted) return true;
+  return loaded.url !== submitted.url || loaded.label !== submitted.label;
+}
+
 /** What the author is told about their link's review. */
 export function creatorLinkStatusText(
   link: Pick<OwnCreatorLink, "status" | "reason">,

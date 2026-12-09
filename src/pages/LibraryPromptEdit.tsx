@@ -91,7 +91,11 @@ import {
 import { CreatorLinkEditor } from "@/components/creatorLinks/CreatorLinkEditor";
 import { saveCreatorLinkAfterPublish } from "@/components/creatorLinks/saveCreatorLinkAfterPublish";
 import { useOwnCreatorLink } from "@/hooks/useCreatorLink";
-import { creatorLinkPrefill, type CreatorLinkForm } from "@/lib/creatorLink";
+import {
+  creatorLinkNeedsWrite,
+  creatorLinkPrefill,
+  type CreatorLinkForm,
+} from "@/lib/creatorLink";
 
 interface PromptVersion {
   id: string;
@@ -162,11 +166,11 @@ export default function LibraryPromptEdit() {
   // Get the prompt ID for database operations
   const promptId = prompt?.id;
   const { profile } = useAuthContext();
-  const { data: storedLink, isLoading: storedLinkLoading } = useOwnCreatorLink(
-    "prompt",
-    promptId,
-    isArtifactAuthor,
-  );
+  const {
+    data: storedLink,
+    isLoading: storedLinkLoading,
+    isError: storedLinkFailed,
+  } = useOwnCreatorLink("prompt", promptId, isArtifactAuthor);
 
   const currentForm = {
     title,
@@ -759,7 +763,19 @@ export default function LibraryPromptEdit() {
       void invalidateArtifactQueries(queryClient, "prompt");
       setShowPublishModal(false);
       toast.success("Prompt published successfully!");
-      if (isArtifactAuthor) {
+      if (isArtifactAuthor && storedLinkFailed) {
+        // The stored link could not be read, so there is nothing to compare
+        // the box with: writing would delete it or replace it unseen.
+        toast.warning(
+          "Published. Your link could not be loaded, so it was left as it is. Check it on the Edit page.",
+        );
+      } else if (
+        isArtifactAuthor &&
+        creatorLinkNeedsWrite(
+          storedLink ? { url: storedLink.url, label: storedLink.label } : null,
+          data.link,
+        )
+      ) {
         await saveCreatorLinkAfterPublish(
           queryClient,
           "prompt",
@@ -1364,7 +1380,7 @@ export default function LibraryPromptEdit() {
         isPublishing={isPublishing}
         initialSummary={prompt?.summary ?? ""}
         initialExampleOutput={prompt?.example_output ?? ""}
-        showLink={isArtifactAuthor}
+        showLink={isArtifactAuthor && !storedLinkFailed}
         initialLink={
           storedLink
             ? { url: storedLink.url, label: storedLink.label }
