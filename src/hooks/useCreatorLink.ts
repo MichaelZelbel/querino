@@ -73,8 +73,8 @@ export async function peekCreatorLinkRpc(itemId: string): Promise<{
   );
   // An id carried by links in more than one table follows nothing, as
   // follow_creator_link does (20261209130000).
-  const rows = answers.flatMap(
-    ({ data }) => ((data as PublicCreatorLink[] | null) ?? []).slice(0, 1),
+  const rows = answers.flatMap(({ data }) =>
+    ((data as PublicCreatorLink[] | null) ?? []).slice(0, 1),
   );
   if (rows.length === 1) return { data: rows[0].url, error: null };
   if (rows.length > 1) return { data: null, error: null };

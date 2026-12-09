@@ -59,8 +59,11 @@ const KIND_LABEL: Record<RssSource, string> = {
 // up, minus surrogates and U+FFFE/U+FFFF. Anything else (U+0001 to U+0008,
 // U+000B, U+000C, U+000E to U+001F, a lone surrogate) makes the whole document
 // unparseable for every reader, so one odd title could break the feed.
+
+/* eslint-disable no-control-regex */
 const XML_FORBIDDEN =
   /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+/* eslint-enable no-control-regex */
 
 /** Text safe inside an XML 1.0 element or attribute: forbidden characters removed, markup escaped. */
 export function escapeXml(str: string): string {

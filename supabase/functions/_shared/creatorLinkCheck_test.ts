@@ -185,22 +185,25 @@ Deno.test("no page field can close the fence or open a new one", () => {
   assert(input.endsWith("\nPAGE TEXT>>>"));
 });
 
-Deno.test("the classifier also reads the whole final address, not only the domain", () => {
-  const input = linkClassifierInput("Get it", {
-    ok: true,
-    finalUrl: "https://cdn.example/files/setup.exe?x=>>>",
-    finalDomain: "cdn.example",
-    contentType: "text/html",
-    title: "",
-    description: "",
-    excerpt: "",
-  });
-  assertStringIncludes(
-    input,
-    "Final address: https://cdn.example/files/setup.exe?x=>",
-  );
-  assertEquals(input.split(">>>").length - 1, 1);
-});
+Deno.test(
+  "the classifier also reads the whole final address, not only the domain",
+  () => {
+    const input = linkClassifierInput("Get it", {
+      ok: true,
+      finalUrl: "https://cdn.example/files/setup.exe?x=>>>",
+      finalDomain: "cdn.example",
+      contentType: "text/html",
+      title: "",
+      description: "",
+      excerpt: "",
+    });
+    assertStringIncludes(
+      input,
+      "Final address: https://cdn.example/files/setup.exe?x=>",
+    );
+    assertEquals(input.split(">>>").length - 1, 1);
+  },
+);
 
 Deno.test(
   "a rejection strikes only when the address is new or changed and no other link of the author was rejected for it",
