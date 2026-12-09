@@ -52,6 +52,13 @@ const DELIBERATELY_SERVICE_ROLE_ONLY = [
   // a user id or an address, so nothing but record_prompt_copy and the prune
   // job may touch it.
   "prompt_copy_salts",
+  // One row per visitor, item, day and channel, so a copy or a send to an
+  // assistant counts once (migration 20261119150000). It holds keyed visitor
+  // hashes, so only record_item_use, which runs as its owner, touches it.
+  "item_use_events",
+  // Failed MCP sign-ins per keyed address hash (migration 20261124000000).
+  // Only the MCP server, on the service role key, reads or writes it.
+  "mcp_auth_failures",
 ];
 
 async function violations(): Promise<Violation[]> {
