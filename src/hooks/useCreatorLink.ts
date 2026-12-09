@@ -57,7 +57,7 @@ const ITEM_TYPES = Object.values(ITEM_TYPE_OF_TABLE);
 /**
  * /go/<item-id> for a HEAD: the stored address, or null, without counting.
  * public_creator_link asks for the item type, which the path does not carry,
- * so all four are asked at once; an item id is in at most one of them.
+ * so all four are asked at once; an item id is in at most one of them (more than one answers nothing).
  */
 export async function peekCreatorLinkRpc(itemId: string): Promise<{
   data: string | null;
@@ -71,10 +71,13 @@ export async function peekCreatorLinkRpc(itemId: string): Promise<{
       }),
     ),
   );
-  for (const { data } of answers) {
-    const row = (data as PublicCreatorLink[] | null)?.[0];
-    if (row) return { data: row.url, error: null };
-  }
+  // An id carried by links in more than one table follows nothing, as
+  // follow_creator_link does (20261209130000).
+  const rows = answers.flatMap(
+    ({ data }) => ((data as PublicCreatorLink[] | null) ?? []).slice(0, 1),
+  );
+  if (rows.length === 1) return { data: rows[0].url, error: null };
+  if (rows.length > 1) return { data: null, error: null };
   const failed = answers.find((a) => a.error)?.error;
   return { data: null, error: failed ? { message: failed.message } : null };
 }
