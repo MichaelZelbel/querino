@@ -26,6 +26,7 @@ import {
   linkClassifierInput,
 } from "../_shared/creatorLinkCheck.ts";
 import { fetchLinkPage } from "../_shared/linkFetch.ts";
+import { joinColumnText, PUBLIC_TEXT_COLUMNS } from "../_shared/publicText.ts";
 import {
   classificationWindows,
   combineClassifications,
@@ -104,25 +105,25 @@ const MODERATED: Record<
   prompt: {
     table: "prompts",
     author: "author_id",
-    text: ["title", "description", "content"],
+    text: PUBLIC_TEXT_COLUMNS.prompts,
     enforce: { is_public: false },
   },
   skill: {
     table: "skills",
     author: "author_id",
-    text: ["title", "description", "content"],
+    text: PUBLIC_TEXT_COLUMNS.skills,
     enforce: { published: false },
   },
   prompt_kit: {
     table: "prompt_kits",
     author: "author_id",
-    text: ["title", "description", "content"],
+    text: PUBLIC_TEXT_COLUMNS.prompt_kits,
     enforce: { published: false },
   },
   workflow: {
     table: "workflows",
     author: "author_id",
-    text: ["title", "description", "content"],
+    text: PUBLIC_TEXT_COLUMNS.workflows,
     enforce: { published: false },
   },
   comment: {
@@ -346,10 +347,8 @@ async function loadArtifact(
   }
   if (!data) return null;
   const row = data as unknown as Record<string, unknown>;
-  const text = target.text
-    .map((c) => row[c])
-    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-    .join("\n\n");
+  // Arrays (tags) and json become text in joinColumnText (_shared/publicText.ts).
+  const text = joinColumnText(target.text, row);
   return {
     title: typeof row.title === "string" ? row.title : null,
     text,

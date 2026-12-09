@@ -107,11 +107,58 @@ export function folderForType(type: ArtifactType): string {
   }[type];
 }
 
-/** The configured base folder with surrounding slashes removed, "" if none. */
+/**
+ * The configured base folder with surrounding slashes removed, "" if none.
+ * Empty, `.` and `..` segments are dropped, so a folder setting can never
+ * climb out of the API path it is placed in.
+ */
 export function normalizeBaseFolder(
   baseFolder: string | null | undefined,
 ): string {
-  return (baseFolder || "").replace(/^\/+|\/+$/g, "");
+  return (baseFolder || "")
+    .replace(/^\/+|\/+$/g, "")
+    .split("/")
+    .filter((seg) => seg !== "" && seg !== "." && seg !== "..")
+    .join("/");
+}
+
+/**
+ * A slug is trusted in a file path unless it could change what the path
+ * means: empty, over the length cap, exactly `.` or `..`, or holding a slash,
+ * a backslash or a control character. Anything else, such as `../../x?y=`, is
+ * user input that a team member could have written into a shared item, and
+ * falls back to the id. Generated slugs keep curly quotes, dashes, emoji and
+ * combining marks, so the check is not a whitelist of letters: a stricter one
+ * renamed the files of ordinary titles. Every path segment is encoded when it
+ * is sent (contentsApiPath), so such characters are safe there.
+ */
+const UNSAFE_SLUG = /[/\\\p{Cc}]/u;
+const MAX_SLUG_LENGTH = 200;
+
+export function isSafeSlug(slug: string | null | undefined): slug is string {
+  return (
+    typeof slug === "string" &&
+    slug.length > 0 &&
+    slug.length <= MAX_SLUG_LENGTH &&
+    slug !== "." &&
+    slug !== ".." &&
+    !UNSAFE_SLUG.test(slug)
+  );
+}
+
+/**
+ * The part of a GitHub Contents API URL after `/contents/`: every segment
+ * encoded on its own, and a path with an empty, `.` or `..` segment refused,
+ * so a path can never address another endpoint of the API.
+ */
+export function contentsApiPath(path: string): string {
+  const segments = path.split("/");
+  for (const seg of segments) {
+    if (seg === "" || seg === "." || seg === "..") {
+      throw new Error(`Refusing unsafe GitHub path: ${JSON.stringify(path)}`);
+    }
+  }
+  return segments.map(encodeURIComponent).join("/");
 }
 
 /**
@@ -139,7 +186,7 @@ export function buildPath(
   type: ArtifactType,
   row: { slug?: string | null; id: string },
 ): string {
-  const slug = row.slug && row.slug.length > 0 ? row.slug : row.id;
+  const slug = isSafeSlug(row.slug) ? row.slug : row.id;
   const shortId = row.id.slice(0, 8);
   const file = `${slug}-${shortId}.md`;
   const subFolder = folderForType(type);

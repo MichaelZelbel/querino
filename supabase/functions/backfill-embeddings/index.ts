@@ -44,6 +44,7 @@ import {
 } from "../_shared/internalAuth.ts";
 import {
   createEmbedding,
+  EMBED_TEXT_FIELDS,
   embeddableText,
   embeddingProviders,
   NoEmbeddingProviderError,
@@ -73,25 +74,25 @@ const TABLES: TableConfig[] = [
   {
     table: "prompts",
     itemType: "prompt",
-    textFields: ["title", "description", "content"],
+    textFields: [...EMBED_TEXT_FIELDS],
     publishedColumn: "is_public",
   },
   {
     table: "skills",
     itemType: "skill",
-    textFields: ["title", "description", "content"],
+    textFields: [...EMBED_TEXT_FIELDS],
     publishedColumn: "published",
   },
   {
     table: "workflows",
     itemType: "workflow",
-    textFields: ["title", "description", "content"],
+    textFields: [...EMBED_TEXT_FIELDS],
     publishedColumn: "published",
   },
   {
     table: "prompt_kits",
     itemType: "prompt_kit",
-    textFields: ["title", "description", "content"],
+    textFields: [...EMBED_TEXT_FIELDS],
     publishedColumn: "published",
   },
 ];

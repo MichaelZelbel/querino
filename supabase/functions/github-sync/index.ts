@@ -309,41 +309,6 @@ async function createRef(
   }
 }
 
-// For empty repos, use the Contents API to create files one by one
-async function createFileViaContentsApi(
-  owner: string,
-  repo: string,
-  path: string,
-  content: string,
-  message: string,
-  branch: string,
-  token: string,
-): Promise<void> {
-  const response = await githubFetch(
-    `https://api.github.com/repos/${owner}/${repo}/contents/${path}`,
-    {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        message,
-        content: btoa(unescape(encodeURIComponent(content))),
-        branch,
-      }),
-    },
-  );
-
-  if (!response.ok) {
-    const error = await response.text();
-    console.error("Failed to create file via Contents API:", error);
-    throw new Error(`Failed to create file: ${response.status}`);
-  }
-}
-
 // Initialize empty repo with a README to enable Git Data API
 async function initializeEmptyRepo(
   owner: string,

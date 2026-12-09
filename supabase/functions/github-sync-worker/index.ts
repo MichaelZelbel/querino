@@ -13,6 +13,7 @@ import { requireMachineCaller } from "../_shared/internalAuth.ts";
 import {
   type ArtifactType,
   buildPath,
+  contentsApiPath,
   generateMarkdown,
   TABLE_FOR_TYPE,
 } from "../_shared/githubSyncFormat.ts";
@@ -111,7 +112,7 @@ async function ghGetFile(
   token: string,
 ): Promise<{ sha: string } | null> {
   const res = await fetch(
-    `https://api.github.com/repos/${repo}/contents/${encodeURI(path)}?ref=${encodeURIComponent(branch)}`,
+    `https://api.github.com/repos/${repo}/contents/${contentsApiPath(path)}?ref=${encodeURIComponent(branch)}`,
     {
       headers: {
         Authorization: `Bearer ${token}`,
@@ -148,7 +149,7 @@ async function ghPutFile(
   if (existingSha) body.sha = existingSha;
 
   const res = await fetch(
-    `https://api.github.com/repos/${repo}/contents/${encodeURI(path)}`,
+    `https://api.github.com/repos/${repo}/contents/${contentsApiPath(path)}`,
     {
       method: "PUT",
       headers: {
@@ -226,7 +227,7 @@ async function ghDeleteFile(
   token: string,
 ): Promise<void> {
   const res = await fetch(
-    `https://api.github.com/repos/${repo}/contents/${encodeURI(path)}`,
+    `https://api.github.com/repos/${repo}/contents/${contentsApiPath(path)}`,
     {
       method: "DELETE",
       headers: {
