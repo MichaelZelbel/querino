@@ -12,6 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Folder, Plus, Loader2 } from "lucide-react";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useCollections, useCreateCollection } from "@/hooks/useCollections";
+import { collectionItemsKey } from "@/lib/invalidateArtifactQueries";
 import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -95,7 +96,7 @@ export function BulkAddToCollectionModal({
     } finally {
       setBusyId(null);
       void queryClient.invalidateQueries({
-        queryKey: ["collection-items", collectionId],
+        queryKey: collectionItemsKey(collectionId),
       });
       void queryClient.invalidateQueries({ queryKey: ["collections"] });
     }

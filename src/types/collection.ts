@@ -1,3 +1,5 @@
+import type { Tables } from "@/integrations/supabase/types";
+
 export interface Collection {
   id: string;
   owner_id: string;
@@ -8,14 +10,9 @@ export interface Collection {
   updated_at: string;
 }
 
-export interface CollectionItem {
-  id: string;
-  collection_id: string;
-  item_type: "prompt" | "skill" | "workflow" | "prompt_kit" | "claw";
-  item_id: string;
-  sort_order: number;
-  created_at: string;
-}
+export type CollectionItem = Omit<Tables<"collection_items">, "item_type"> & {
+  item_type: "prompt" | "skill" | "workflow" | "prompt_kit";
+};
 
 export interface CollectionWithOwner extends Collection {
   owner?: {
