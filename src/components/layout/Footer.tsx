@@ -161,8 +161,17 @@ export function Footer() {
         </div>
 
         <div className="mt-12 border-t border-border pt-6">
-          <p className="text-center text-sm text-muted-foreground">
-            © {year ? `${year} ` : ""}Querino. All rights reserved.
+          <p className="text-center text-sm text-muted-foreground md:text-left">
+            © {year ? `${year} ` : ""}Querino · Made with love and{" "}
+            {/* nofollow: Google's advice for a credit link we place on our own sites */}
+            <a
+              href="https://godspeedmissioncontrol.com/"
+              target="_blank"
+              rel="nofollow noopener"
+              className="whitespace-nowrap underline underline-offset-2 transition-colors hover:text-foreground rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              Godspeed Mission Control
+            </a>
           </p>
         </div>
       </div>
