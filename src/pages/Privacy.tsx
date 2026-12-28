@@ -317,17 +317,18 @@ const Privacy = () => {
                     If You choose "Accept all" in the cookie banner, Lovable's
                     analytics counts visits to this Website. It records which
                     pages You open and for how long, the page You came from,
-                    campaign tags in the link You used, where You click and on
-                    what kind of element, whether a form was sent, how fast the
-                    pages load, errors on the page, and the size of Your browser
-                    window. It does not record what You type, and Your screen is
-                    not recorded. As with every request, the host also receives
-                    Your IP address, Your browser's identification string and
-                    Your browser language. A random number groups the pages of
-                    one visit. It is kept only in the open page, not in a
-                    Cookie, and is gone when You close or reload it. We see only
-                    totals, such as visitors per day and the most read pages. We
-                    cannot tell who You are from them.
+                    campaign tags in the link You used, how fast the pages load,
+                    errors on the page, and Your country, browser, operating
+                    system and type of device. It does not record what You click
+                    or type, and Your screen is not recorded. A random number
+                    groups the pages of one visit. It is kept only in the open
+                    page, not in a Cookie, and is gone when You close or reload
+                    it. As with every request, the host receives Your IP
+                    address; Lovable states that it does not keep it. Lovable
+                    keeps the detailed data for 90 days and a summary of each
+                    visit for one year. We only look at totals, such as visitors
+                    per day and the most read pages. We cannot tell who You are
+                    from them.
                   </p>
                   <p className="mt-2">
                     Legal basis: Your consent, Art. 6 (1) (a) GDPR and § 25 (1)

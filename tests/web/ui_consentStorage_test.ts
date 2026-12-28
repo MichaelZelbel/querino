@@ -154,7 +154,7 @@ Deno.test("leaving the page with Accept all keeps both", () => {
 // The gate: GATE_SCRIPT runs inline in <head> and holds the host's statistics
 // at the network until "Accept all". It is run here against a small fake
 // browser, so what is checked is the shipped text itself.
-type Sent = { via: string; url: string };
+type Sent = { via: string; url: string; init?: unknown };
 
 function runGate(
   consent: string | null,
@@ -187,8 +187,12 @@ function runGate(
     }
   }
   const win: Record<string, unknown> = {
-    fetch: (i: unknown) => {
-      sent.push({ via: "fetch", url: String(i) });
+    fetch: (i: unknown, init?: unknown) => {
+      sent.push({
+        via: "fetch",
+        url: i instanceof Request ? i.url : String(i),
+        init,
+      });
       return Promise.resolve(new Response("ok"));
     },
   };
@@ -239,6 +243,7 @@ function runGate(
 
   return {
     sent,
+    stored,
     cookies,
     doc,
     win,
@@ -357,17 +362,13 @@ Deno.test(
 );
 
 Deno.test(
-  "gate: tells the host's script the choice (denied unless Accept all)",
+  "gate: the host's script is told denied whatever the choice, so it sends no clicks",
   () => {
-    for (const [consent, want] of [
-      [null, "denied"],
-      ["essential", "denied"],
-      ["all", "granted"],
-    ]) {
+    for (const consent of [null, "essential", "all"]) {
       const g = runGate(consent);
       const layer = g.win.dataLayer as unknown[][];
       assertEquals(layer[0][2], {
-        analytics_storage: want,
+        analytics_storage: "denied",
         ad_storage: "denied",
         ad_user_data: "denied",
         ad_personalization: "denied",
@@ -375,3 +376,42 @@ Deno.test(
     }
   },
 );
+
+Deno.test("gate: a new choice works at once, without a reload", async () => {
+  const g = runGate(null);
+  assertEquals(await sendAllWays(g, STAT), 0);
+  g.stored.set(CONSENT_KEY, "all");
+  assertEquals(await sendAllWays(g, STAT), 3);
+  g.stored.set(CONSENT_KEY, "essential");
+  assertEquals(await sendAllWays(g, STAT), 3); // still the three from before
+});
+
+Deno.test(
+  "gate: fetch keeps its options and understands Request objects",
+  async () => {
+    const g = runGate(null);
+    const fetchOf = g.win.fetch as (i: unknown, init?: unknown) => unknown;
+    const init = { method: "POST", body: "x" };
+    await fetchOf("https://querino.ai/api/other", init);
+    assertEquals(g.sent[0].init, init);
+    await fetchOf(new Request("https://querino.ai/api/other"));
+    assertEquals(g.sent.length, 2);
+    await fetchOf(new Request(STAT, { method: "POST", body: "x" }));
+    await fetchOf(new URL(STAT));
+    assertEquals(g.sent.length, 2);
+  },
+);
+
+Deno.test("saving a choice never tells the host's script granted", () => {
+  // told "granted", it sends the clicks it saved up while the visitor had said no
+  for (const choice of ["all", "essential"] as const) {
+    withWindow(new Map(), new Map(), () => {
+      const layer: unknown[] = [];
+      (
+        globalThis as unknown as { window: { dataLayer: unknown[] } }
+      ).window.dataLayer = layer;
+      saveConsent(choice);
+      assertEquals(layer, []);
+    });
+  }
+});

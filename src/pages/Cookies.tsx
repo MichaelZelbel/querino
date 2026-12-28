@@ -169,9 +169,8 @@ const Cookies = () => {
                   </h2>
                   <p>
                     The list below is complete: it names every Cookie the
-                    Website sets, with its real lifetime. Only one of them is
-                    optional, and it is only set after You choose "Accept all"
-                    in the cookie banner.
+                    Website sets, with its real lifetime. All of them are
+                    strictly necessary.
                   </p>
 
                   <h3 className="text-xl font-medium text-foreground mt-6 mb-3">
