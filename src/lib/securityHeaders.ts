@@ -24,8 +24,9 @@ const PRODUCTION_HOSTS = new Set(["querino.ai", "www.querino.ai"]);
  *
  * There is deliberately no script-src (and no default-src, which would act as
  * one). TanStack Start writes its hydration data as inline <script> tags into
- * every server-rendered page, and Lovable's analytics add a script after the
- * visitor accepts the cookie banner. Neither carries a nonce, so a script-src
+ * every server-rendered page, and Lovable's analytics script
+ * (/__l5e/events.<hash>.js, held back by consent.ts) is added by the host.
+ * Neither carries a nonce, so a script-src
  * without 'unsafe-inline' breaks every page, and one with it protects nothing.
  * The day the server hands out a nonce per response is the day to add it.
  */
