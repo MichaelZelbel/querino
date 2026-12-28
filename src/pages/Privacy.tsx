@@ -90,7 +90,7 @@ const Privacy = () => {
                     Privacy Policy
                   </h1>
                   <p className="text-muted-foreground">
-                    <strong>Last updated:</strong> September 22, 2026
+                    <strong>Last updated:</strong> December 29, 2026
                   </p>
                 </div>
                 <Button
@@ -314,16 +314,28 @@ const Privacy = () => {
                     Website, 24 hours).
                   </p>
                   <p className="mt-2">
-                    One Cookie is optional:{" "}
-                    <strong className="text-foreground">session-id</strong>{" "}
-                    (Lovable, our host, 30 minutes). It belongs to the host's
-                    visitor statistics, which count page views and group the
-                    pages of one visit. It is set, and statistics are sent, only
-                    after You choose "Accept all" in the cookie banner (Art. 6
-                    (1) (a) GDPR, § 25 (1) TDDDG). "Just the essentials" keeps
-                    it off, and deletes it at once if it was set earlier. You
-                    can change or withdraw Your choice at any time with the
-                    "Cookie settings" link in the footer of every page.
+                    If You choose "Accept all" in the cookie banner, Lovable's
+                    analytics counts visits to this Website. It records which
+                    pages You open and for how long, the page You came from,
+                    campaign tags in the link You used, where You click and on
+                    what kind of element, whether a form was sent, how fast the
+                    pages load, errors on the page, and the size of Your browser
+                    window. It does not record what You type, and Your screen is
+                    not recorded. As with every request, the host also receives
+                    Your IP address, Your browser's identification string and
+                    Your browser language. A random number groups the pages of
+                    one visit. It is kept only in the open page, not in a
+                    Cookie, and is gone when You close or reload it. We see only
+                    totals, such as visitors per day and the most read pages. We
+                    cannot tell who You are from them.
+                  </p>
+                  <p className="mt-2">
+                    Legal basis: Your consent, Art. 6 (1) (a) GDPR and § 25 (1)
+                    TDDDG. If You choose "Just the essentials", or make no
+                    choice, the statistics are held back and nothing is sent.
+                    You can withdraw Your consent at any time with the "Cookie
+                    settings" link in the footer of every page. Withdrawal is
+                    effective for the future and stops the statistics at once.
                   </p>
                   <p className="mt-2">
                     The Website also keeps settings in Your browser's local

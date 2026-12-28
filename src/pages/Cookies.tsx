@@ -79,7 +79,7 @@ const Cookies = () => {
                     Cookies Policy
                   </h1>
                   <p className="text-muted-foreground">
-                    <strong>Last updated:</strong> September 22, 2026
+                    <strong>Last updated:</strong> December 29, 2026
                   </p>
                 </div>
                 <Button
@@ -206,24 +206,19 @@ const Cookies = () => {
                   <h3 className="text-xl font-medium text-foreground mt-6 mb-3">
                     Statistics (only with Your consent)
                   </h3>
-                  <ul className="list-disc pl-6 space-y-4 mt-4">
-                    <li>
-                      <strong className="text-foreground">session-id</strong>
-                      <br />
-                      Set by: Lovable, our host, for its visitor statistics
-                      <br />
-                      Purpose: counts page views and groups the pages of one
-                      visit, so We know which pages people read. It does not
-                      follow You to other websites and is not used for
-                      advertising.
-                      <br />
-                      Lifetime: 30 minutes
-                    </li>
-                  </ul>
-                  <p className="mt-4">
-                    Until You choose "Accept all", this Cookie is not written
-                    and no statistics are sent. "Just the essentials" deletes it
-                    at once if it was set earlier.
+                  <p>
+                    Our host's visitor statistics set no Cookie and store
+                    nothing in Your browser. They are only sent after You choose
+                    "Accept all". Until then a small script on every page holds
+                    them back. Legal basis: Art. 6 (1) (a) GDPR and § 25 (1)
+                    TDDDG. What the statistics record is described in Our{" "}
+                    <Link
+                      to="/privacy"
+                      className="text-primary hover:underline"
+                    >
+                      Privacy Policy
+                    </Link>
+                    , section "Tracking Technologies and Cookies".
                   </p>
 
                   <h3 className="text-xl font-medium text-foreground mt-6 mb-3">
@@ -247,7 +242,7 @@ const Cookies = () => {
                   </h2>
                   <p>
                     When You first visit, the cookie banner offers two equal
-                    choices: "Accept all" allows the statistics Cookie, "Just
+                    choices: "Accept all" allows the visitor statistics, "Just
                     the essentials" keeps only the strictly necessary ones. You
                     can change or withdraw Your choice at any time with the
                     "Cookie settings" link in the footer of every page, which
