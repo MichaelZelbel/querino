@@ -7,7 +7,7 @@ export const Route = createFileRoute("/impressum")({
     pageHead({
       title: "Impressum",
       description:
-        "Legal notice and company information for Querino, operated by Zelbel Ltd.",
+        "Legal notice and company information for Querino, operated by Zelbel Limited.",
       canonical: "/impressum",
     }),
   component: Impressum,

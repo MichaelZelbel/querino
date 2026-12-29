@@ -1,4 +1,5 @@
 import { Link } from "@/lib/router-compat";
+import { OPERATOR } from "@/lib/operator";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Header } from "@/components/layout/Header";
@@ -44,14 +45,14 @@ const Impressum = () => {
           <div className="prose prose-invert max-w-none space-y-8 text-muted-foreground">
             <section>
               <h2 className="text-2xl font-semibold text-foreground mb-4">
-                Information according to § 5 TMG
+                Information according to § 5 DDG
               </h2>
 
               <div className="space-y-1">
-                <p className="text-foreground font-medium">Zelbel Ltd.</p>
-                <p>69 Great Hampton Street</p>
-                <p>Birmingham, B18 6EW</p>
-                <p>United Kingdom</p>
+                <p className="text-foreground font-medium">{OPERATOR.name}</p>
+                <p>{OPERATOR.street}</p>
+                <p>{OPERATOR.city}</p>
+                <p>{OPERATOR.country}</p>
               </div>
             </section>
 
@@ -63,10 +64,10 @@ const Impressum = () => {
                 <p>
                   Email:{" "}
                   <a
-                    href="mailto:support@querino.ai"
+                    href={`mailto:${OPERATOR.email}`}
                     className="text-primary hover:underline"
                   >
-                    support@querino.ai
+                    {OPERATOR.email}
                   </a>
                 </p>
               </div>
@@ -76,7 +77,7 @@ const Impressum = () => {
               <h2 className="text-2xl font-semibold text-foreground mb-4">
                 Represented by
               </h2>
-              <p>The Directors of Zelbel Ltd.</p>
+              <p>{OPERATOR.director}, Director</p>
             </section>
 
             <section>
@@ -84,42 +85,33 @@ const Impressum = () => {
                 Company Registration
               </h2>
               <div className="space-y-1">
-                <p>Registered in England and Wales</p>
-                <p>Companies House, United Kingdom</p>
+                <p>Registered at {OPERATOR.register}</p>
+                <p>Company number: {OPERATOR.companyNumber}</p>
               </div>
             </section>
 
             <section>
               <h2 className="text-2xl font-semibold text-foreground mb-4">
-                Responsible for content according to § 55 Abs. 2 RStV
+                Responsible for the content (§ 18 (2) MStV)
               </h2>
               <div className="space-y-1">
-                <p className="text-foreground font-medium">Zelbel Ltd.</p>
-                <p>69 Great Hampton Street</p>
-                <p>Birmingham, B18 6EW</p>
-                <p>United Kingdom</p>
+                <p className="text-foreground font-medium">
+                  {OPERATOR.director}
+                </p>
+                <p>{OPERATOR.street}</p>
+                <p>{OPERATOR.city}</p>
+                <p>{OPERATOR.country}</p>
               </div>
             </section>
 
             <section>
               <h2 className="text-2xl font-semibold text-foreground mb-4">
-                EU Dispute Resolution
+                Consumer dispute resolution
               </h2>
               <p>
-                The European Commission provides a platform for online dispute
-                resolution (ODR):{" "}
-                <a
-                  href="https://ec.europa.eu/consumers/odr/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  https://ec.europa.eu/consumers/odr/
-                </a>
-              </p>
-              <p className="mt-2">
-                We are not willing or obliged to participate in dispute
-                resolution proceedings before a consumer arbitration board.
+                We are neither willing nor obliged to take part in dispute
+                resolution proceedings before a consumer arbitration board (§ 36
+                VSBG).
               </p>
             </section>
 
@@ -129,9 +121,9 @@ const Impressum = () => {
               </h2>
               <p>
                 As a service provider, we are responsible for our own content on
-                these pages in accordance with general laws pursuant to § 7
-                Abs.1 TMG. According to §§ 8 to 10 TMG, however, we are not
-                obligated as a service provider to monitor transmitted or stored
+                these pages in accordance with general laws pursuant to § 7 (1)
+                DDG. According to §§ 8 to 10 DDG, however, we are not obligated
+                as a service provider to monitor transmitted or stored
                 third-party information or to investigate circumstances that
                 indicate illegal activity.
               </p>
