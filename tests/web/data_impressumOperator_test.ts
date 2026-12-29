@@ -19,12 +19,15 @@ Deno.test("Impressum renders the director and the company number", () => {
   assert(source.includes("§ 18 (2) MStV"));
 });
 
-Deno.test("Impressum no longer cites TMG, RStV or the closed EU platform", () => {
-  assert(!/TMG/.test(source));
-  assert(!/RStV/.test(source));
-  assert(!source.includes("ec.europa.eu"));
-  assert(!source.includes("Ltd"));
-});
+Deno.test(
+  "Impressum no longer cites TMG, RStV or the closed EU platform",
+  () => {
+    assert(!/TMG/.test(source));
+    assert(!/RStV/.test(source));
+    assert(!source.includes("ec.europa.eu"));
+    assert(!source.includes("Ltd"));
+  },
+);
 
 Deno.test("no operator page still says Zelbel Ltd", async () => {
   for (const p of ["Privacy", "Terms", "Cookies"]) {
