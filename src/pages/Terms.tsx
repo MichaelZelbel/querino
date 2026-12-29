@@ -1,3 +1,4 @@
+import { OPERATOR } from "@/lib/operator";
 import { Link } from "@/lib/router-compat";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,7 @@ const Terms = () => {
                     Terms of Service
                   </h1>
                   <p className="text-muted-foreground">
-                    <strong>Last updated:</strong> December 6, 2025
+                    <strong>Last updated:</strong> December 29, 2026
                   </p>
                 </div>
                 <Button
@@ -163,8 +164,8 @@ const Terms = () => {
                     <li>
                       <strong className="text-foreground">Company</strong>{" "}
                       (referred to as either "the Company", "We", "Us" or "Our"
-                      in this Agreement) refers to Zelbel Ltd., 69 Great Hampton
-                      Street Birmingham, B18 6EW United Kingdom.
+                      in this Agreement) refers to {OPERATOR.name}, 69 Great
+                      Hampton Street Birmingham, B18 6EW United Kingdom.
                     </li>
                     <li>
                       <strong className="text-foreground">Device</strong> means
@@ -306,12 +307,13 @@ const Terms = () => {
                     of the conclusion of the contract.
                   </p>
                   <p className="mt-2">
-                    To exercise the right of withdrawal, you must inform us
-                    (Zelbel Ltd., 69 Great Hampton Street, Birmingham, B18 6EW,
-                    United Kingdom, Email: support@querino.ai) of your decision
-                    to withdraw from this contract by an unequivocal statement
-                    (e.g., a letter sent by post or email). You may use the
-                    model withdrawal form below, but it is not obligatory.
+                    To exercise the right of withdrawal, you must inform us (
+                    {OPERATOR.name}, 69 Great Hampton Street, Birmingham, B18
+                    6EW, United Kingdom, Email: support@querino.ai) of your
+                    decision to withdraw from this contract by an unequivocal
+                    statement (e.g., a letter sent by post or email). You may
+                    use the model withdrawal form below, but it is not
+                    obligatory.
                   </p>
                   <p className="mt-2">
                     To meet the withdrawal deadline, it is sufficient for you to
@@ -374,8 +376,8 @@ const Terms = () => {
                   </p>
                   <div className="mt-2 p-4 bg-muted/30 rounded-lg border border-border">
                     <p>
-                      To: Zelbel Ltd., 69 Great Hampton Street, Birmingham, B18
-                      6EW, United Kingdom
+                      To: {OPERATOR.name}, 69 Great Hampton Street, Birmingham,
+                      B18 6EW, United Kingdom
                     </p>
                     <p>Email: support@querino.ai</p>
                     <p className="mt-2">

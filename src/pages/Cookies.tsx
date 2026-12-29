@@ -1,3 +1,4 @@
+import { OPERATOR } from "@/lib/operator";
 import { Link } from "@/lib/router-compat";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -140,8 +141,8 @@ const Cookies = () => {
                     <li>
                       <strong className="text-foreground">Company</strong>{" "}
                       (referred to as either "the Company", "We", "Us" or "Our"
-                      in this Cookies Policy) refers to Zelbel Ltd., 69 Great
-                      Hampton Street Birmingham, B18 6EW United Kingdom.
+                      in this Cookies Policy) refers to {OPERATOR.name}, 69
+                      Great Hampton Street Birmingham, B18 6EW United Kingdom.
                     </li>
                     <li>
                       <strong className="text-foreground">Cookies</strong> means
