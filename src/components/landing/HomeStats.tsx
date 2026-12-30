@@ -9,39 +9,10 @@ interface HomeStatsData {
   totalArtifacts: number | null;
 }
 
-function AnimatedNumber({
-  value,
-  duration = 1000,
-}: {
-  value: number;
-  duration?: number;
-}) {
-  const [displayValue, setDisplayValue] = useState(0);
-
-  useEffect(() => {
-    if (value <= 10) {
-      const steps = 20;
-      const increment = value / steps;
-      const stepDuration = duration / steps;
-      let current = 0;
-
-      const timer = setInterval(() => {
-        current += increment;
-        if (current >= value) {
-          setDisplayValue(value);
-          clearInterval(timer);
-        } else {
-          setDisplayValue(Math.floor(current));
-        }
-      }, stepDuration);
-
-      return () => clearInterval(timer);
-    } else {
-      setDisplayValue(value);
-    }
-  }, [value, duration]);
-
-  return <span>{displayValue}</span>;
+// The numbers used to count up from 0, so a visitor first read "0 Public Prompts". Until the count
+// is known there is a placeholder; if it cannot be fetched there is a dash, never a 0.
+function Count({ value }: { value: number | null }) {
+  return <span>{value === null ? "\u2013" : value}</span>;
 }
 
 export function HomeStats() {
@@ -93,7 +64,7 @@ export function HomeStats() {
           {loading ? (
             <Skeleton className="h-7 w-12" />
           ) : (
-            <AnimatedNumber value={stats.publicPrompts ?? 0} />
+            <Count value={stats.publicPrompts} />
           )}
         </div>
         <p className="mt-1 text-xs text-muted-foreground">Public Prompts</p>
@@ -106,7 +77,7 @@ export function HomeStats() {
           {loading ? (
             <Skeleton className="h-7 w-16" />
           ) : (
-            <AnimatedNumber value={stats.totalArtifacts ?? 0} />
+            <Count value={stats.totalArtifacts} />
           )}
         </div>
         <p className="mt-1 text-xs text-muted-foreground">Total Artifacts</p>
