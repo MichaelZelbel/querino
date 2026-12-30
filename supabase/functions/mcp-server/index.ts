@@ -12,6 +12,13 @@ import {
   type TokenLookup,
 } from "../_shared/mcpGate.ts";
 import {
+  type ArtifactKind,
+  CATEGORIES,
+  checkArtifactInput,
+  LANGUAGES,
+  readableDbError,
+} from "../_shared/mcpArtifactInput.ts";
+import {
   authenticateMcpRequestWithLimit,
   callerAddress,
   hashCallerAddress,
@@ -235,13 +242,23 @@ function searchResult(rows: unknown[], limit: number, offset: number) {
  */
 function toolError(message: string) {
   return {
-    content: [{ type: "text" as const, text: `Error: ${message}` }],
+    content: [
+      { type: "text" as const, text: `Error: ${readableDbError(message)}` },
+    ],
     isError: true,
   };
 }
 
 /** A string column the database allows to be NULL, so a caller can clear it. */
 const NULLABLE_STRING = { type: ["string", "null"] } as const;
+
+const PROMPT_CATEGORY = { type: "string", enum: [...CATEGORIES] } as const;
+const CATEGORY_HINT = `The website's categories are ${CATEGORIES.join(", ")}`;
+const LANGUAGE = {
+  type: "string",
+  enum: [...LANGUAGES],
+  description: "Language of the content",
+} as const;
 
 // ── Tool definitions ────────────────────────────────────────────────
 
@@ -285,8 +302,11 @@ function buildMcpServer(auth: Auth) {
     table: "prompts" | "skills" | "workflows" | "prompt_kits",
     noun: string,
     id: string,
-    updates: Record<string, unknown>,
+    given: Record<string, unknown>,
   ) => {
+    const checked = checkArtifactInput(noun as ArtifactKind, given, "update");
+    if ("error" in checked) return toolError(checked.error);
+    const updates = checked.values;
     let teams: string[];
     try {
       teams = await callerTeamIds();
@@ -504,14 +524,17 @@ function buildMcpServer(auth: Auth) {
         title: { type: "string" },
         description: { type: "string" },
         content: { type: "string" },
-        category: { type: "string" },
+        category: PROMPT_CATEGORY,
         tags: { type: "array", items: { type: "string" } },
         is_public: { type: "boolean" },
-        language: { type: "string", description: "Language code, e.g. en, de" },
+        language: LANGUAGE,
       },
       required: ["title", "description", "content", "category"],
     },
-    handler: async (input: Record<string, unknown>) => {
+    handler: async (raw: Record<string, unknown>) => {
+      const checked = checkArtifactInput("prompt", raw, "create");
+      if ("error" in checked) return toolError(checked.error);
+      const input = checked.values;
       const { data, error } = await sb
         .from("prompts")
         .insert({
@@ -545,10 +568,10 @@ function buildMcpServer(auth: Auth) {
         title: { type: "string" },
         description: { type: "string" },
         content: { type: "string" },
-        category: { type: "string" },
+        category: PROMPT_CATEGORY,
         tags: { type: "array", items: { type: "string" } },
         is_public: { type: "boolean" },
-        language: { type: "string" },
+        language: LANGUAGE,
       },
       required: ["id"],
     },
@@ -678,14 +701,17 @@ function buildMcpServer(auth: Auth) {
         title: { type: "string" },
         description: { type: "string" },
         content: { type: "string" },
-        category: { type: "string" },
+        category: { type: "string", description: CATEGORY_HINT },
         tags: { type: "array", items: { type: "string" } },
         published: { type: "boolean" },
-        language: { type: "string" },
+        language: LANGUAGE,
       },
       required: ["title", "content"],
     },
-    handler: async (input: Record<string, unknown>) => {
+    handler: async (raw: Record<string, unknown>) => {
+      const checked = checkArtifactInput("skill", raw, "create");
+      if ("error" in checked) return toolError(checked.error);
+      const input = checked.values;
       const { data, error } = await sb
         .from("skills")
         .insert({
@@ -718,10 +744,10 @@ function buildMcpServer(auth: Auth) {
         title: { type: "string" },
         description: NULLABLE_STRING,
         content: { type: "string" },
-        category: NULLABLE_STRING,
+        category: { ...NULLABLE_STRING, description: CATEGORY_HINT },
         tags: { type: "array", items: { type: "string" } },
         published: { type: "boolean" },
-        language: { type: "string" },
+        language: LANGUAGE,
       },
       required: ["id"],
     },
@@ -853,14 +879,17 @@ function buildMcpServer(auth: Auth) {
           type: "object",
           description: "Structured workflow data (JSON)",
         },
-        category: { type: "string" },
+        category: { type: "string", description: CATEGORY_HINT },
         tags: { type: "array", items: { type: "string" } },
         published: { type: "boolean" },
-        language: { type: "string" },
+        language: LANGUAGE,
       },
       required: ["title"],
     },
-    handler: async (input: Record<string, unknown>) => {
+    handler: async (raw: Record<string, unknown>) => {
+      const checked = checkArtifactInput("workflow", raw, "create");
+      if ("error" in checked) return toolError(checked.error);
+      const input = checked.values;
       const { data, error } = await sb
         .from("workflows")
         .insert({
@@ -895,10 +924,10 @@ function buildMcpServer(auth: Auth) {
         description: NULLABLE_STRING,
         content: NULLABLE_STRING,
         json: { type: "object" },
-        category: NULLABLE_STRING,
+        category: { ...NULLABLE_STRING, description: CATEGORY_HINT },
         tags: { type: "array", items: { type: "string" } },
         published: { type: "boolean" },
-        language: { type: "string" },
+        language: LANGUAGE,
       },
       required: ["id"],
     },
@@ -1013,10 +1042,13 @@ function buildMcpServer(auth: Auth) {
       required: ["title"],
     },
     handler: async (input: Record<string, unknown>) => {
+      if (typeof input.title !== "string" || !input.title.trim()) {
+        return toolError("title must not be empty; nothing was created");
+      }
       const { data, error } = await sb
         .from("collections")
         .insert({
-          title: input.title as string,
+          title: input.title.trim(),
           description: (input.description as string) ?? null,
           is_public: (input.is_public as boolean) ?? false,
           owner_id: auth.userId,
@@ -1207,14 +1239,17 @@ function buildMcpServer(auth: Auth) {
           description:
             "Markdown bundle, e.g. '## Prompt: Outreach\\n\\nBody…\\n\\n## Prompt: Follow-up\\n\\nBody…'",
         },
-        category: { type: "string" },
+        category: { type: "string", description: CATEGORY_HINT },
         tags: { type: "array", items: { type: "string" } },
         published: { type: "boolean" },
-        language: { type: "string" },
+        language: LANGUAGE,
       },
       required: ["title", "content"],
     },
-    handler: async (input: Record<string, unknown>) => {
+    handler: async (raw: Record<string, unknown>) => {
+      const checked = checkArtifactInput("prompt kit", raw, "create");
+      if ("error" in checked) return toolError(checked.error);
+      const input = checked.values;
       const { data, error } = await sb
         .from("prompt_kits")
         .insert({
@@ -1248,10 +1283,10 @@ function buildMcpServer(auth: Auth) {
         title: { type: "string" },
         description: NULLABLE_STRING,
         content: { type: "string" },
-        category: NULLABLE_STRING,
+        category: { ...NULLABLE_STRING, description: CATEGORY_HINT },
         tags: { type: "array", items: { type: "string" } },
         published: { type: "boolean" },
-        language: { type: "string" },
+        language: LANGUAGE,
       },
       required: ["id"],
     },
