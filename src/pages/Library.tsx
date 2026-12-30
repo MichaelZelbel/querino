@@ -320,6 +320,14 @@ export default function Library() {
     isError: collectionsError,
     refetch: refetchCollections,
   } = useCollections(user?.id);
+  // "Search your library" narrows My Collections too, by title and description.
+  const shownCollections = useMemo(() => {
+    const needle = debouncedSearch.trim().toLowerCase();
+    if (!needle) return myCollections ?? [];
+    return (myCollections ?? []).filter((c) =>
+      `${c.title} ${c.description ?? ""}`.toLowerCase().includes(needle),
+    );
+  }, [myCollections, debouncedSearch]);
 
   // Check Menerio integration
   const { hasIntegration: hasMenerio } = useMenerioIntegration(user?.id);
@@ -1426,7 +1434,7 @@ export default function Library() {
                   <SectionHeader
                     icon={FolderOpen}
                     title="My Collections"
-                    count={myCollections?.length || 0}
+                    count={shownCollections.length}
                     action={
                       <Link to="/collections/new">
                         <Button size="sm" variant="outline" className="gap-2">
@@ -1455,9 +1463,13 @@ export default function Library() {
                         </Button>
                       </Link>
                     </div>
+                  ) : shownCollections.length === 0 ? (
+                    <p className="py-8 text-center text-muted-foreground">
+                      No collection matches your search.
+                    </p>
                   ) : (
                     <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                      {myCollections.map((collection) => (
+                      {shownCollections.map((collection) => (
                         <CollectionCard
                           key={collection.id}
                           collection={collection}

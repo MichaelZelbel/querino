@@ -179,7 +179,7 @@ export function PromptCard({
                       {getAuthorInitials()}
                     </AvatarFallback>
                   </Avatar>
-                  <span className="text-xs truncate max-w-[80px] hover:text-primary transition-colors">
+                  <span className="text-xs truncate max-w-[140px] hover:text-primary transition-colors">
                     {prompt.author.display_name || "Anonymous"}
                   </span>
                 </Link>
@@ -193,7 +193,7 @@ export function PromptCard({
                       {getAuthorInitials()}
                     </AvatarFallback>
                   </Avatar>
-                  <span className="text-xs truncate max-w-[80px] hover:text-primary transition-colors">
+                  <span className="text-xs truncate max-w-[140px] hover:text-primary transition-colors">
                     {prompt.author.display_name || "Anonymous"}
                   </span>
                 </span>

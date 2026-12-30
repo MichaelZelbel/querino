@@ -701,3 +701,8 @@
 :where(h1, h2, h3, h4, h5, p, a) {
   overflow-wrap: anywhere;
 }
+
+/* A jump to a section (the contents of the legal pages) must leave its heading below the fixed header. */
+:where([id]) {
+  scroll-margin-top: 5rem;
+}

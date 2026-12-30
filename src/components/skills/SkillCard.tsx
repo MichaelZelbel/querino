@@ -149,7 +149,7 @@ export function SkillCard({
                       {getAuthorInitials()}
                     </AvatarFallback>
                   </Avatar>
-                  <span className="text-xs truncate max-w-[80px] hover:text-primary transition-colors">
+                  <span className="text-xs truncate max-w-[140px] hover:text-primary transition-colors">
                     {skill.author.display_name || "Anonymous"}
                   </span>
                 </Link>
@@ -163,7 +163,7 @@ export function SkillCard({
                       {getAuthorInitials()}
                     </AvatarFallback>
                   </Avatar>
-                  <span className="text-xs truncate max-w-[80px] hover:text-primary transition-colors">
+                  <span className="text-xs truncate max-w-[140px] hover:text-primary transition-colors">
                     {skill.author.display_name || "Anonymous"}
                   </span>
                 </span>

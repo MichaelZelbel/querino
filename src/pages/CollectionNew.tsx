@@ -49,8 +49,18 @@ export default function CollectionNew() {
     if (createdPath) navigate(createdPath);
   }, [createdPath, navigate]);
 
-  if (notSignedIn) {
-    return null;
+  // The server cannot know who is asking, so until the session is known the page shows no form:
+  // a signed-out visitor used to read the creation form before being sent to sign in.
+  if (authLoading || notSignedIn) {
+    return (
+      <div className="flex min-h-screen flex-col bg-background">
+        <Header />
+        <main className="flex flex-1 items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </main>
+        <Footer />
+      </div>
+    );
   }
 
   const handleSubmit = async (e: React.FormEvent) => {

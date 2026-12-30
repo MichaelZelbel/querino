@@ -3,7 +3,8 @@ import {
   CATEGORY_TABS_LIST,
 } from "@/components/discover/tabLayout";
 import { useState, type ReactNode } from "react";
-import { Link } from "@/lib/router-compat";
+import { Link, useSearchParams } from "@/lib/router-compat";
+import { useRouter } from "@tanstack/react-router";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
@@ -183,7 +184,23 @@ export default function UserProfile({
   data: ProfilePageData;
 }) {
   const { user } = useAuthContext();
-  const [activeTab, setActiveTab] = useState("prompts");
+  // The tab lives in the address (?tab=skills), so Back from an item returns to the same tab.
+  const [searchParams] = useSearchParams();
+  const router = useRouter();
+  const tabParam = searchParams.get("tab") ?? "";
+  const activeTab = ["prompts", "skills", "workflows", "promptKits"].includes(
+    tabParam,
+  )
+    ? tabParam
+    : "prompts";
+  const setActiveTab = (tab: string) => {
+    void router.navigate({
+      to: router.state.location.pathname,
+      search: (tab === "prompts" ? {} : { tab }) as never,
+      replace: true,
+      resetScroll: false,
+    });
+  };
   const { profile } = data;
   const prompts = useProfileList("prompts", profile.id, data.prompts);
   const skills = useProfileList("skills", profile.id, data.skills);

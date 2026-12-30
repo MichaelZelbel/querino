@@ -71,13 +71,17 @@ export default function EditProfile() {
     onSave: () => handleSave(),
   });
 
+  const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!authLoading && !user) {
       navigate("/auth?redirect=/profile/edit");
       return;
     }
 
-    if (user) {
+    // Once per account. The session object is replaced on a token refresh, and a second load
+    // used to arrive after the person had started typing and overwrote what they had typed.
+    if (user && loadedFor.current !== user.id) {
+      loadedFor.current = user.id;
       loadProfile();
     }
   }, [user, authLoading]);
