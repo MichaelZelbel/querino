@@ -84,6 +84,34 @@ const Discover = () => {
     replaceParams({ q });
   }, [debouncedSearch, replaceParams]);
 
+  // A card opened (or Back pressed) before the 300 ms pause is up would leave the typed
+  // search out of this history entry, and Back would return to an empty box. Writing it
+  // into the entry the moment something is clicked keeps it.
+  const commitPendingSearch = useCallback(
+    (e: React.MouseEvent) => {
+      // only a link leaves the page; a button stays and the normal write follows
+      if (!(e.target as HTMLElement).closest?.("a[href]")) return;
+      const q = searchInput.trim();
+      if (q === written.current) return;
+      written.current = q;
+      const live = router.state.location;
+      const next = writeDiscoverParams(
+        new URLSearchParams(live.searchStr ?? ""),
+        {
+          q,
+        },
+      ).toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        live.pathname +
+          (next ? `?${next}` : "") +
+          (live.hash ? `#${live.hash}` : ""),
+      );
+    },
+    [searchInput, router],
+  );
+
   const isSearching = state.q.trim().length > 0;
   // Skills, workflows and kits have no "trending"; their hooks get newest.
   const artifactSort: ArtifactSortOption =
@@ -179,7 +207,7 @@ const Discover = () => {
   return (
     <div className="flex min-h-screen flex-col">
       <Header />
-      <main className="flex-1">
+      <main className="flex-1" onClickCapture={commitPendingSearch}>
         <h1 className="sr-only">
           Discover prompts, skills, workflows and kits
         </h1>

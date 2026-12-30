@@ -15,6 +15,7 @@ import { CookieBanner } from "@/components/CookieBanner";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { WorkspaceProvider } from "@/contexts/WorkspaceContext";
 import { GATE_SCRIPT } from "@/lib/consent";
+import { EARLY_INPUT_SCRIPT } from "@/lib/earlyInput";
 import { privateHead } from "@/lib/seo";
 import { reportLovableError } from "@/lib/lovable-error-reporting";
 import NotFound from "@/pages/NotFound";
@@ -136,6 +137,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
       <head>
         {/* must run before the host's analytics script: see src/lib/consent.ts */}
         <script dangerouslySetInnerHTML={{ __html: GATE_SCRIPT }} />
+        {/* keeps a click or text typed before the page is interactive: see src/lib/earlyInput.ts */}
+        <script dangerouslySetInnerHTML={{ __html: EARLY_INPUT_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -148,6 +151,14 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  // The page is interactive now: hand over what the visitor did before that.
+  useEffect(() => {
+    const early = (window as unknown as { __qEarly?: { flush: () => void } })
+      .__qEarly;
+    // one frame later, so the router and the pages' own effects have settled
+    const id = requestAnimationFrame(() => setTimeout(() => early?.flush(), 0));
+    return () => cancelAnimationFrame(id);
+  }, []);
   return (
     <ThemeProvider
       attribute="class"
