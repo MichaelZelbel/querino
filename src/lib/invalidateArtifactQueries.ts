@@ -24,6 +24,12 @@ const LIST_KEYS: Record<ArtifactKind, string> = {
  */
 export const PROMPT_PINS_KEY = "prompt-pins";
 
+const COLLECTION_ITEMS_PREFIX = ["collection-items"] as const;
+
+export function collectionItemsKey(collectionId: string) {
+  return [...COLLECTION_ITEMS_PREFIX, collectionId] as const;
+}
+
 const KIND_BY_TABLE: Record<string, ArtifactKind> = {
   prompts: "prompt",
   skills: "skill",
@@ -53,7 +59,7 @@ export function invalidateArtifactQueries(
     queryClient.invalidateQueries({ queryKey: [LIST_KEYS[kind]] }),
     queryClient.invalidateQueries({ queryKey: ["collection-picker-items"] }),
     queryClient.invalidateQueries({ queryKey: ["collection-item-details"] }),
-    queryClient.invalidateQueries({ queryKey: ["collection-items"] }),
+    queryClient.invalidateQueries({ queryKey: COLLECTION_ITEMS_PREFIX }),
     queryClient.invalidateQueries({ queryKey: ["collections"] }),
     ...(kind === "prompt"
       ? [queryClient.invalidateQueries({ queryKey: [PROMPT_PINS_KEY] })]
