@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.0";
 import { deleteUserRows } from "../_shared/deleteUserData.ts";
+import { deleteUserFiles } from "../_shared/deleteUserFiles.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -110,6 +111,8 @@ serve(async (req) => {
     // sync rows lingered. A failure here keeps the auth user, so the admin
     // can retry and nothing is half gone.
     try {
+      // The profile picture is public, and no row delete removes it.
+      await deleteUserFiles(supabaseAdmin, userId);
       const summary = await deleteUserRows(supabaseAdmin, userId);
       console.log("v5 - Rows removed:", JSON.stringify(summary));
     } catch (rowsError) {

@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.0";
 import { deleteUserRows } from "../_shared/deleteUserData.ts";
+import { deleteUserFiles } from "../_shared/deleteUserFiles.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -119,6 +120,10 @@ serve(async (req) => {
     } catch (e) {
       console.log("delete-my-account - Could not fetch display name:", e);
     }
+
+    // The profile picture first: it is public, and nothing below removes it.
+    const files = await deleteUserFiles(supabaseAdmin, userId);
+    console.log("delete-my-account - Files removed:", files);
 
     // Every row the user owns, in an order the foreign keys accept. The
     // sequence lives in _shared/deleteUserData.ts since 2026-09-16 so that
