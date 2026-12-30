@@ -22,9 +22,9 @@ export function CollectionCard({
       <Card className="h-full hover:shadow-lg transition-shadow cursor-pointer">
         <CardHeader className="pb-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Folder className="h-5 w-5 text-primary" />
-              <h3 className="font-semibold text-lg line-clamp-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <Folder className="h-5 w-5 shrink-0 text-primary" />
+              <h3 className="min-w-0 font-semibold text-lg line-clamp-2">
                 {collection.title}
               </h3>
             </div>

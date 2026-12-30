@@ -8,6 +8,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SkillCard } from "@/components/skills/SkillCard";
 import { WorkflowCard } from "@/components/workflows/WorkflowCard";
 import { PromptKitCard } from "@/components/promptKits/PromptKitCard";
+import {
+  CATEGORY_TAB,
+  CATEGORY_TABS_LIST,
+} from "@/components/discover/tabLayout";
 import { DiscoverToolbar } from "@/components/discover/DiscoverToolbar";
 import { LoadMoreRow } from "@/components/discover/LoadMoreRow";
 import {
@@ -217,31 +221,31 @@ const Discover = () => {
             onValueChange={handleTabChange}
             className="w-full"
           >
-            <div className="sticky top-16 z-30 -mx-4 mb-8 border-b border-border/40 bg-background/80 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:flex sm:justify-center">
-              <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-                <TabsList className="inline-flex w-auto sm:grid sm:w-full sm:max-w-2xl sm:grid-cols-4">
+            <div className="[@media(min-height:560px)]:sticky top-16 z-30 -mx-4 mb-8 border-b border-border/40 bg-background/80 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:flex sm:justify-center">
+              <div className="sm:mx-0 sm:px-0">
+                <TabsList className={`${CATEGORY_TABS_LIST} sm:max-w-2xl`}>
                   <TabsTrigger
                     value="prompts"
-                    className="gap-2 whitespace-nowrap"
+                    className={CATEGORY_TAB}
                   >
                     <Sparkles className="h-4 w-4" />
                     Prompts
                   </TabsTrigger>
                   <TabsTrigger
                     value="skills"
-                    className="gap-2 whitespace-nowrap"
+                    className={CATEGORY_TAB}
                   >
                     <FileText className="h-4 w-4" />
                     Skills
                   </TabsTrigger>
                   <TabsTrigger
                     value="workflows"
-                    className="gap-2 whitespace-nowrap"
+                    className={CATEGORY_TAB}
                   >
                     <Workflow className="h-4 w-4" />
                     Workflows
                   </TabsTrigger>
-                  <TabsTrigger value="kits" className="gap-2 whitespace-nowrap">
+                  <TabsTrigger value="kits" className={CATEGORY_TAB}>
                     <Package className="h-4 w-4" />
                     Prompt Kits
                   </TabsTrigger>

@@ -1,3 +1,7 @@
+import {
+  CATEGORY_TAB,
+  CATEGORY_TABS_LIST,
+} from "@/components/discover/tabLayout";
 import { useState, type ReactNode } from "react";
 import { Link } from "@/lib/router-compat";
 import { useAuthContext } from "@/contexts/AuthContext";
@@ -281,20 +285,20 @@ export default function UserProfile({
             onValueChange={setActiveTab}
             className="w-full"
           >
-            <TabsList className="grid w-full grid-cols-4 mb-6">
-              <TabsTrigger value="prompts" className="gap-2">
+            <TabsList className={`${CATEGORY_TABS_LIST} mb-6`}>
+              <TabsTrigger value="prompts" className={CATEGORY_TAB}>
                 <Sparkles className="h-4 w-4" />
                 Prompts ({prompts.list.total})
               </TabsTrigger>
-              <TabsTrigger value="skills" className="gap-2">
+              <TabsTrigger value="skills" className={CATEGORY_TAB}>
                 <BookOpen className="h-4 w-4" />
                 Skills ({skills.list.total})
               </TabsTrigger>
-              <TabsTrigger value="workflows" className="gap-2">
+              <TabsTrigger value="workflows" className={CATEGORY_TAB}>
                 <Workflow className="h-4 w-4" />
                 Workflows ({workflows.list.total})
               </TabsTrigger>
-              <TabsTrigger value="promptKits" className="gap-2">
+              <TabsTrigger value="promptKits" className={CATEGORY_TAB}>
                 <Package className="h-4 w-4" />
                 Prompt Kits ({promptKits.list.total})
               </TabsTrigger>

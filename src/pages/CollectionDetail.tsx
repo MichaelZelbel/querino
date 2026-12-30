@@ -261,10 +261,12 @@ export default function CollectionDetail({
 
         {/* Header */}
         <div className="mb-8">
-          <div className="flex items-start justify-between gap-4 mb-4">
-            <div className="flex-1">
+          <div className="flex flex-col items-start gap-4 mb-4 sm:flex-row sm:justify-between">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 mb-2">
-                <h1 className="text-3xl font-bold">{collection.title}</h1>
+                <h1 className="min-w-0 break-words text-3xl font-bold">
+                  {collection.title}
+                </h1>
                 {collection.is_public ? (
                   <Globe className="h-5 w-5 text-muted-foreground" />
                 ) : (
@@ -273,7 +275,7 @@ export default function CollectionDetail({
               </div>
 
               {collection.description && (
-                <p className="text-muted-foreground">
+                <p className="break-words text-muted-foreground">
                   {collection.description}
                 </p>
               )}
@@ -403,8 +405,8 @@ export default function CollectionDetail({
                           {getItemIcon(item.item_type)}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium truncate">
+                          <div className="flex flex-wrap items-center gap-x-2">
+                            <span className="min-w-0 break-words font-medium">
                               {item.data?.title || "Unknown item"}
                             </span>
                             <Badge
@@ -415,7 +417,7 @@ export default function CollectionDetail({
                             </Badge>
                           </div>
                           {item.data?.description && (
-                            <p className="text-sm text-muted-foreground truncate">
+                            <p className="line-clamp-3 break-words text-sm text-muted-foreground">
                               {item.data.description}
                             </p>
                           )}

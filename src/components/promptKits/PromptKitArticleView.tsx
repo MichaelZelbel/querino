@@ -43,12 +43,12 @@ function PromptCard({
 
   return (
     <div className="rounded-xl border border-border bg-card overflow-hidden not-prose">
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-3">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-3">
+        <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
           <Badge variant="secondary" className="shrink-0">
             #{index}
           </Badge>
-          <h3 className="font-semibold text-foreground truncate">
+          <h3 className="min-w-0 break-words font-semibold text-foreground">
             {title || "Untitled"}
           </h3>
         </div>

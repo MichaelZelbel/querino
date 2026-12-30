@@ -696,3 +696,8 @@
     bottom: calc(var(--cookie-banner-h, 0px) + var(--mobile-offset, 16px)) !important;
   }
 }
+
+/* A long word with no spaces (a pasted URL, a made-up title) must wrap, not push the page sideways. */
+:where(h1, h2, h3, h4, h5, p, a) {
+  overflow-wrap: anywhere;
+}
