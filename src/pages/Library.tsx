@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
+import { signInPath } from "@/lib/authRedirect";
 import { useNavigate, Link, useSearchParams } from "@/lib/router-compat";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -646,7 +647,15 @@ export default function Library() {
   // Redirect to auth if not logged in
   useEffect(() => {
     if (!authLoading && !user) {
-      navigate("/auth?redirect=/library", { replace: true });
+      // back to the address as bookmarked, with its query string and fragment
+      navigate(
+        signInPath(
+          window.location.pathname +
+            window.location.search +
+            window.location.hash,
+        ),
+        { replace: true },
+      );
     }
   }, [user, authLoading, navigate]);
 

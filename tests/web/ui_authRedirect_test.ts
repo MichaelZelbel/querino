@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { oauthReturnNotice, signInPath } from "@/lib/authRedirect.ts";
 import {
   authHref,
   DEFAULT_REDIRECT,
@@ -62,3 +63,42 @@ Deno.test(
     assertEquals(authHref("signin", "/auth", "?redirect=%2Flibrary"), "/auth");
   },
 );
+
+Deno.test("signInPath keeps the query string and fragment of the page", () => {
+  assertEquals(
+    signInPath("/library?q=meeting#prompts"),
+    "/auth?redirect=%2Flibrary%3Fq%3Dmeeting%23prompts",
+  );
+  assertEquals(
+    signInPath("/create-from-menerio?title=Hi&body=B"),
+    "/auth?redirect=%2Fcreate-from-menerio%3Ftitle%3DHi%26body%3DB",
+  );
+});
+
+Deno.test(
+  "signInPath never names the sign-in page itself or another site",
+  () => {
+    assertEquals(signInPath("/auth"), "/auth?redirect=%2Flibrary");
+    assertEquals(signInPath("//example.com"), "/auth?redirect=%2Flibrary");
+    assertEquals(signInPath(null), "/auth?redirect=%2Flibrary");
+  },
+);
+
+Deno.test("a cancelled provider sign-in is explained", () => {
+  assertEquals(oauthReturnNotice("", ""), null);
+  assertEquals(oauthReturnNotice("?redirect=%2Flibrary", ""), null);
+  const cancelled = oauthReturnNotice("?error=access_denied", "");
+  assertEquals(cancelled?.startsWith("You cancelled the sign-in"), true);
+  assertEquals(
+    oauthReturnNotice("", "#error=access_denied&error_code=x")?.startsWith(
+      "You cancelled",
+    ),
+    true,
+  );
+  assertEquals(
+    oauthReturnNotice("?error=server_error", "")?.startsWith(
+      "The sign-in did not work",
+    ),
+    true,
+  );
+});

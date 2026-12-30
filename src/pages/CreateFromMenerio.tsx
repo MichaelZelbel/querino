@@ -1,7 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "@/lib/router-compat";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { draftUrl } from "@/lib/draftHandoff";
+import { signInPath } from "@/lib/authRedirect";
 import { Loader2 } from "lucide-react";
 
 /**
@@ -13,9 +14,14 @@ export default function CreateFromMenerio() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, loading } = useAuthContext();
+  // Leaving this page changes the address under it (to /auth, then /prompts/new) while it is
+  // still mounted, and the effect below runs again with that new address. It used to read the
+  // address afresh each time, so the return address nested itself inside itself.
+  const handedOver = useRef(false);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || handedOver.current) return;
+    handedOver.current = true;
 
     // Build the full query string to preserve for /prompts/new
     const title = searchParams.get("title") || "";
@@ -26,8 +32,8 @@ export default function CreateFromMenerio() {
 
     if (!user) {
       // Redirect to auth, preserving the full create-from-menerio URL as return path
-      const returnUrl = `/create-from-menerio?${searchParams.toString()}`;
-      navigate(`/auth?redirect=${encodeURIComponent(returnUrl)}`, {
+      const query = searchParams.toString();
+      navigate(signInPath(`/create-from-menerio${query ? `?${query}` : ""}`), {
         replace: true,
       });
       return;

@@ -1,7 +1,8 @@
-import { ReactNode, useState } from "react";
+import { ReactNode, useRef, useState } from "react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation, Navigate } from "@/lib/router-compat";
 import { useAuthContext } from "@/contexts/AuthContext";
+import { signInPath } from "@/lib/authRedirect";
 import { useUserRole } from "@/hooks/useUserRole";
 import {
   FileText,
@@ -93,6 +94,9 @@ export function BlogAdminLayout({
   actions,
 }: BlogAdminLayoutProps) {
   const location = useLocation();
+  // The page asked for, remembered at the first render: by the time the redirect below is
+  // rendered again the router's location is already /auth, which sent people back to /auth.
+  const entry = useRef(location.pathname + location.search + location.hash);
   const { user, loading: authLoading } = useAuthContext();
   const { role, isLoading: roleLoading } = useUserRole();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -108,12 +112,7 @@ export function BlogAdminLayout({
   if (!user) {
     // The sign-in page reads ?redirect=, not router state, so this is what
     // brings an admin back here after signing in.
-    return (
-      <Navigate
-        to={`/auth?redirect=${encodeURIComponent(location.pathname)}`}
-        replace
-      />
-    );
+    return <Navigate to={signInPath(entry.current)} replace />;
   }
 
   if (role !== "admin") {

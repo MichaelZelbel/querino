@@ -24,6 +24,9 @@ import {
   getAndClearRedirectPath,
   getRedirectFromParams,
   clearRedirectPath,
+  oauthReturnNotice,
+  peekRedirectPath,
+  signInPath,
 } from "@/lib/authRedirect";
 import { sendPasswordResetLink } from "@/components/auth/sendPasswordResetLink";
 import {
@@ -95,6 +98,19 @@ export default function Auth() {
     };
     checkCap();
   }, []);
+  // A Google or GitHub sign-in that came back with an error (Cancel pressed): say so, and put
+  // the page the person came from back in the address so the next attempt returns there.
+  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
+  useEffect(() => {
+    const notice = oauthReturnNotice(
+      window.location.search,
+      window.location.hash,
+    );
+    if (!notice) return;
+    setOauthNotice(notice);
+    const came = peekRedirectPath();
+    navigate(came ? signInPath(came) : "/auth", { replace: true });
+  }, [navigate]);
   // Redirect if already logged in (handles OAuth return)
   useEffect(() => {
     if (!authLoading && user && !hasRedirected.current) {
@@ -249,6 +265,16 @@ export default function Auth() {
 
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-4">
+          {oauthNotice && (
+            <Alert
+              role="alert"
+              className="border-destructive/40 bg-destructive/5"
+            >
+              <AlertDescription className="text-sm">
+                {oauthNotice}
+              </AlertDescription>
+            </Alert>
+          )}
           {notice && (
             <Alert className="border-primary/30 bg-primary/5">
               <Lock className="h-4 w-4 text-primary" />

@@ -103,3 +103,50 @@ export function getAndClearRedirectPath(): string {
 export function getRedirectFromParams(searchParams: URLSearchParams): string {
   return safeRedirectPath(searchParams.get("redirect"));
 }
+
+/**
+ * The sign-in address that brings a person back to `returnTo` (path, query and fragment) after
+ * signing in. The target is checked here, so a page can never send someone to /auth to come back
+ * to /auth, and a bookmarked address keeps its query string and fragment.
+ */
+export function signInPath(returnTo: string | null | undefined): string {
+  return `/auth?redirect=${encodeURIComponent(safeRedirectPath(returnTo))}`;
+}
+
+/** The stored redirect path, left in place (getAndClearRedirectPath removes it). */
+export function peekRedirectPath(): string | null {
+  const raw = safeStorage.getItem(REDIRECT_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredRedirect> | null;
+    if (
+      parsed &&
+      typeof parsed.path === "string" &&
+      typeof parsed.at === "number" &&
+      Date.now() - parsed.at <= REDIRECT_MAX_AGE_MS
+    ) {
+      const path = safeRedirectPath(parsed.path);
+      return path === DEFAULT_REDIRECT && parsed.path !== DEFAULT_REDIRECT
+        ? null
+        : path;
+    }
+  } catch {
+    // old format
+  }
+  return null;
+}
+
+/**
+ * What to tell a person whose Google or GitHub sign-in came back with an error (they pressed
+ * Cancel, or the provider refused). The provider puts `error` in the query or in the fragment.
+ * Null when nothing went wrong.
+ */
+export function oauthReturnNotice(search: string, hash: string): string | null {
+  const read = (s: string) => new URLSearchParams(s.replace(/^[?#]/, ""));
+  const params = [read(search), read(hash)];
+  const error = params.map((p) => p.get("error")).find(Boolean);
+  if (!error) return null;
+  return error === "access_denied"
+    ? "You cancelled the sign-in, so you are not signed in. You can try again, or use your email."
+    : "The sign-in did not work, so you are not signed in. You can try again, or use your email.";
+}
