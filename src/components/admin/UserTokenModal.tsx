@@ -1,3 +1,4 @@
+import { DEFAULT_TOKENS_PER_CREDIT } from "@/lib/creditRate";
 import { useState, useEffect } from "react";
 import {
   Dialog,
@@ -46,7 +47,9 @@ export function UserTokenModal({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [allowance, setAllowance] = useState<AllowancePeriodFull | null>(null);
-  const [tokensPerCredit, setTokensPerCredit] = useState(200);
+  const [tokensPerCredit, setTokensPerCredit] = useState(
+    DEFAULT_TOKENS_PER_CREDIT,
+  );
 
   // Editable fields
   const [tokensGranted, setTokensGranted] = useState<number>(0);
@@ -88,7 +91,9 @@ export function UserTokenModal({
       if (!isCurrent()) return;
 
       if (settingsResult.data) {
-        setTokensPerCredit(settingsResult.data.value_int || 200);
+        setTokensPerCredit(
+          settingsResult.data.value_int || DEFAULT_TOKENS_PER_CREDIT,
+        );
       }
 
       if (allowanceResult.data) {

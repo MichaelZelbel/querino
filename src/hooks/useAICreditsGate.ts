@@ -1,3 +1,4 @@
+import { DEFAULT_TOKENS_PER_CREDIT } from "@/lib/creditRate";
 import { useAICredits } from "./useAICredits";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -14,7 +15,8 @@ export function useAICreditsGate() {
   // Low-credit signal — exposed so callers can show inline upsell UI.
   const totalCredits = credits
     ? (credits.planBaseCredits ?? 0) +
-      credits.rolloverTokens / (credits.tokensPerCredit || 200)
+      credits.rolloverTokens /
+        (credits.tokensPerCredit || DEFAULT_TOKENS_PER_CREDIT)
     : 0;
   const isLowCredits =
     !!credits &&

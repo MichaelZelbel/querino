@@ -1,3 +1,4 @@
+import { DEFAULT_TOKENS_PER_CREDIT } from "@/lib/creditRate";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuthContext } from "@/contexts/AuthContext";
@@ -35,7 +36,8 @@ export function useAICreditsSummary() {
 
       if (allowanceResult.error || !allowanceResult.data) return null;
 
-      const tokensPerCredit = settingsResult.data?.value_int || 200;
+      const tokensPerCredit =
+        settingsResult.data?.value_int || DEFAULT_TOKENS_PER_CREDIT;
       return {
         remainingCredits:
           (Number(allowanceResult.data.remaining_tokens) || 0) /

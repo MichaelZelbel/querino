@@ -1,3 +1,4 @@
+import { DEFAULT_TOKENS_PER_CREDIT } from "@/lib/creditRate";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -48,7 +49,8 @@ async function fetchAICredits(userId: string): Promise<AICreditsData | null> {
     throw new Error(allowanceResult.error.message);
   }
 
-  const tokensPerCredit = settingsResult.data?.[0]?.value_int || 200;
+  const tokensPerCredit =
+    settingsResult.data?.[0]?.value_int || DEFAULT_TOKENS_PER_CREDIT;
 
   const data = allowanceResult.data;
   if (!data) return null;
