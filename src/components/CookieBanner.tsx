@@ -16,6 +16,9 @@ const OLD_CONSENT_KEY = "cookie-consent";
 // (the gate in src/lib/consent.ts holds the host's statistics until "Accept all").
 export const CookieBanner = () => {
   const [isVisible, setIsVisible] = useState(false);
+  // Room kept free at the bottom of the page: the banner's height while it is open, and for a
+  // moment after it closes if the visitor was at the very bottom (see choose()).
+  const [spacer, setSpacer] = useState(0);
   const bannerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -24,11 +27,10 @@ export const CookieBanner = () => {
     } catch {
       // storage blocked: nothing to clean up
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (!readConsent()) {
-      // Small delay to prevent flash on page load
-      timer = setTimeout(() => setIsVisible(true), 500);
-    }
+    // No delay: the choice has to be on screen from the first moment the page works. The banner
+    // is drawn by the browser only (there is no stored choice on the server), so it cannot flash
+    // in the server's HTML.
+    if (!readConsent()) setIsVisible(true);
     // "Cookie settings" anywhere on the site reopens the banner
     const reopen = () => setIsVisible(true);
     // a choice made in another tab of this site closes the banner here too
@@ -38,23 +40,24 @@ export const CookieBanner = () => {
     window.addEventListener(CONSENT_EVENT, reopen);
     window.addEventListener("storage", synced);
     return () => {
-      if (timer) clearTimeout(timer);
       window.removeEventListener(CONSENT_EVENT, reopen);
       window.removeEventListener("storage", synced);
     };
   }, []);
 
-  // Reserve space at the bottom of the page so the fixed banner never occludes content.
+  // Reserve space at the bottom of the page so the fixed banner never occludes content, and
+  // publish its height (--cookie-banner-h) so toasts sit above it, not over its buttons.
   useEffect(() => {
     if (!isVisible) {
-      document.body.style.paddingBottom = "";
+      document.documentElement.style.removeProperty("--cookie-banner-h");
       return;
     }
     const el = bannerRef.current;
     if (!el) return;
     const apply = () => {
-      const h = el.getBoundingClientRect().height;
-      document.body.style.paddingBottom = `${Math.ceil(h)}px`;
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      setSpacer(h);
+      document.documentElement.style.setProperty("--cookie-banner-h", `${h}px`);
     };
     apply();
     const ro = new ResizeObserver(apply);
@@ -63,9 +66,35 @@ export const CookieBanner = () => {
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", apply);
-      document.body.style.paddingBottom = "";
+      document.documentElement.style.removeProperty("--cookie-banner-h");
     };
   }, [isVisible]);
+
+  useEffect(() => {
+    document.body.style.paddingBottom = spacer ? `${spacer}px` : "";
+    return () => {
+      document.body.style.paddingBottom = "";
+    };
+  }, [spacer]);
+
+  // Closing the banner takes its space away. At the very bottom of a page that would shorten
+  // the page under the visitor and slide the content down by the banner's height, so the space
+  // stays until they scroll up a little.
+  useEffect(() => {
+    if (isVisible || spacer === 0) return;
+    const release = () => {
+      const root = document.documentElement;
+      if (
+        window.scrollY + window.innerHeight <=
+        root.scrollHeight - spacer - 1
+      ) {
+        setSpacer(0);
+      }
+    };
+    release();
+    window.addEventListener("scroll", release, { passive: true });
+    return () => window.removeEventListener("scroll", release);
+  }, [isVisible, spacer]);
 
   // The banner renders last in the page, so a keyboard user would otherwise
   // reach it only after tabbing through everything. Move focus to it when it
@@ -94,18 +123,18 @@ export const CookieBanner = () => {
       aria-live="polite"
       aria-labelledby="cookie-banner-title"
       tabIndex={-1}
-      className="fixed bottom-0 left-0 right-0 z-50 p-2 outline-hidden animate-fade-in sm:p-4"
+      className="fixed bottom-0 left-0 right-0 z-50 p-2 outline-hidden animate-fade-in sm:p-3"
     >
-      <div className="mx-auto max-w-4xl rounded-xl border border-border bg-card p-3 shadow-lg backdrop-blur-sm sm:p-6">
+      <div className="mx-auto max-w-4xl rounded-xl border border-border bg-card p-3 shadow-lg backdrop-blur-sm sm:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="flex-1">
             <h3
               id="cookie-banner-title"
-              className="sr-only font-display text-base font-semibold text-foreground sm:not-sr-only sm:text-lg"
+              className="sr-only font-display text-base font-semibold text-foreground"
             >
               Our site uses cookies.
             </h3>
-            <p className="font-sans text-sm text-muted-foreground sm:hidden">
+            <p className="font-sans text-sm text-muted-foreground sm:hidden [@media(max-height:500px)]:block">
               We use cookies, and Accept all also counts your visit.{" "}
               <a
                 href="/cookies"
@@ -114,7 +143,7 @@ export const CookieBanner = () => {
                 Learn more
               </a>
             </p>
-            <p className="mt-1 hidden font-sans text-sm text-muted-foreground sm:block">
+            <p className="mt-1 hidden font-sans text-sm text-muted-foreground sm:block [@media(max-height:500px)]:hidden">
               Think of them as harmless little prompts that help us remember
               what you like. Tap Accept all and we also count your visit, so we
               know which pages people actually read.{" "}

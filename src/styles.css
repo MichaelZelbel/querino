@@ -686,3 +686,13 @@
     animation: blinkCaret 1.4s step-end infinite !important;
   }
 }
+
+/* Toasts sit above the cookie notice while it is open, never over its buttons. */
+[data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(var(--cookie-banner-h, 0px) + var(--offset, 24px)) !important;
+}
+@media (max-width: 600px) {
+  [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(var(--cookie-banner-h, 0px) + var(--mobile-offset, 16px)) !important;
+  }
+}
