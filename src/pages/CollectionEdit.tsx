@@ -59,6 +59,7 @@ import {
   useCollectionItemDetails,
   useOwnItemsForPicker,
 } from "@/hooks/useCollections";
+import { itemTypeLabel } from "@/components/activity/activityLabels";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 
@@ -458,10 +459,11 @@ export default function CollectionEdit() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="font-medium truncate">
-                            {item.data?.title || "Unknown"}
+                            {item.data?.title ||
+                              (itemDetails ? "No longer available" : "…")}
                           </span>
                           <Badge variant="outline" className="text-xs">
-                            {item.item_type}
+                            {itemTypeLabel(item.item_type)}
                           </Badge>
                         </div>
                       </div>

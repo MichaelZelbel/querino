@@ -102,7 +102,12 @@ export default function CollectionDetail({
   const { data: items, isLoading: loadingItems } = useCollectionItems(id || "");
   // Items are resolved by id, whatever their visibility. Looking them up in the
   // public catalogue hooks showed the owner's private items as "Unknown item".
-  const { data: itemDetails } = useCollectionItemDetails(items);
+  const { data: itemDetails, isPending: loadingDetails } =
+    useCollectionItemDetails(items);
+  // Neither the numbers nor the cards are known before both answers are in:
+  // until then the page said "All Items (0)", then named every item "Unknown".
+  const loadingList =
+    loadingItems || (loadingDetails && !!items && items.length > 0);
 
   const createCollection = useCreateCollection();
   const addItemsToCollection = useAddItemsToCollection();
@@ -329,9 +334,11 @@ export default function CollectionDetail({
           <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="all" className="gap-2">
               All
-              <Badge variant="secondary" className="h-5 px-1.5">
-                {itemsWithData.length}
-              </Badge>
+              {!loadingList && (
+                <Badge variant="secondary" className="h-5 px-1.5">
+                  {itemsWithData.length}
+                </Badge>
+              )}
             </TabsTrigger>
             <TabsTrigger value="prompt" className="gap-2">
               <FileText className="h-3.5 w-3.5" />
@@ -380,11 +387,11 @@ export default function CollectionDetail({
               : (() => {
                   const label = itemTypeLabel(activeFilter);
                   return `${label.charAt(0).toUpperCase() + label.slice(1)}s`;
-                })()}{" "}
-            ({filteredItems.length})
+                })()}
+            {!loadingList && ` (${filteredItems.length})`}
           </h2>
 
-          {loadingItems ? (
+          {loadingList ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
@@ -407,7 +414,10 @@ export default function CollectionDetail({
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-x-2">
                             <span className="min-w-0 break-words font-medium">
-                              {item.data?.title || "Unknown item"}
+                              {item.data?.title ||
+                                (itemDetails
+                                  ? "No longer available"
+                                  : "Could not load this item")}
                             </span>
                             <Badge
                               variant="outline"

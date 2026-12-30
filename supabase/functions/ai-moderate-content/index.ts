@@ -127,6 +127,15 @@ const MODERATED: Record<
     text: PUBLIC_TEXT_COLUMNS.workflows,
     enforce: { published: false },
   },
+  // A collection's title and description are on its public page and on the
+  // Collections list. Its text is two columns, so it is named here and not in
+  // PUBLIC_TEXT_COLUMNS, like a comment (20261230090100).
+  collection: {
+    table: "collections",
+    author: "owner_id",
+    text: ["title", "description"],
+    enforce: { is_public: false },
+  },
   comment: {
     table: "comments",
     author: "user_id",

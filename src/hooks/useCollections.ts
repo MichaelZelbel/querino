@@ -7,6 +7,20 @@ import type {
   CollectionWithOwner,
 } from "@/types/collection";
 
+/**
+ * What to tell the person when the database refused a write. A suspended
+ * account is refused with a sentence written for that person (error code
+ * 42501); any other error keeps the general text.
+ */
+export function collectionWriteError(
+  error: { code?: string; message?: string } | null,
+  fallback: string,
+): string {
+  return error?.code === "42501" && error.message?.includes("suspended")
+    ? error.message
+    : fallback;
+}
+
 export function useCollections(userId?: string) {
   return useQuery({
     queryKey: ["collections", userId],
@@ -216,7 +230,7 @@ export function useCreateCollection() {
     },
     onError: (error) => {
       console.error("Error creating collection:", error);
-      toast.error("Failed to create collection");
+      toast.error(collectionWriteError(error, "Failed to create collection"));
     },
   });
 }
@@ -252,7 +266,7 @@ export function useUpdateCollection() {
     },
     onError: (error) => {
       console.error("Error updating collection:", error);
-      toast.error("Failed to update collection");
+      toast.error(collectionWriteError(error, "Failed to update collection"));
     },
   });
 }
