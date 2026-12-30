@@ -24,7 +24,8 @@ export default function Collections() {
           <div>
             <h1 className="text-3xl font-bold">Collections</h1>
             <p className="text-muted-foreground mt-1">
-              Curate and share sets of prompts, skills, workflows and prompt kits
+              Curate and share sets of prompts, skills, workflows and prompt
+              kits
             </p>
           </div>
 

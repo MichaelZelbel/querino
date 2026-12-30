@@ -224,24 +224,15 @@ const Discover = () => {
             <div className="[@media(min-height:560px)]:sticky top-16 z-30 -mx-4 mb-8 border-b border-border/40 bg-background/80 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:flex sm:justify-center">
               <div className="sm:mx-0 sm:px-0">
                 <TabsList className={`${CATEGORY_TABS_LIST} sm:max-w-2xl`}>
-                  <TabsTrigger
-                    value="prompts"
-                    className={CATEGORY_TAB}
-                  >
+                  <TabsTrigger value="prompts" className={CATEGORY_TAB}>
                     <Sparkles className="h-4 w-4" />
                     Prompts
                   </TabsTrigger>
-                  <TabsTrigger
-                    value="skills"
-                    className={CATEGORY_TAB}
-                  >
+                  <TabsTrigger value="skills" className={CATEGORY_TAB}>
                     <FileText className="h-4 w-4" />
                     Skills
                   </TabsTrigger>
-                  <TabsTrigger
-                    value="workflows"
-                    className={CATEGORY_TAB}
-                  >
+                  <TabsTrigger value="workflows" className={CATEGORY_TAB}>
                     <Workflow className="h-4 w-4" />
                     Workflows
                   </TabsTrigger>
