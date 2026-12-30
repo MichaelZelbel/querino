@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link } from "@/lib/router-compat";
-import ReactMarkdown from "react-markdown";
 import {
   ChevronRight,
   ChevronLeft,
@@ -9,6 +8,7 @@ import {
   Lock,
   Crown,
 } from "lucide-react";
+import { UserMarkdown } from "@/components/markdown/UserMarkdown";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
@@ -284,7 +284,7 @@ export function AIInsightsPanel({
               <div className="p-4">
                 {insights?.summary ? (
                   <div className="text-sm space-y-3 [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-foreground [&_h1]:mt-4 [&_h1]:mb-2 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:text-foreground [&_h2]:mt-3 [&_h2]:mb-2 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_h3]:mt-2 [&_h3]:mb-1 [&_p]:text-muted-foreground [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:text-muted-foreground [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:text-muted-foreground [&_li]:my-1 [&_strong]:text-foreground [&_strong]:font-medium [&_code]:text-primary [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-xs">
-                    <ReactMarkdown>{insights.summary}</ReactMarkdown>
+                    <UserMarkdown>{insights.summary}</UserMarkdown>
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground italic">
