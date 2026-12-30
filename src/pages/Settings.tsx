@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useWorkspace } from "@/contexts/WorkspaceContext";
 import { useTeam, useUpdateTeam } from "@/hooks/useTeams";
+import { saveGithubToken } from "@/lib/githubToken";
 import { supabase } from "@/integrations/supabase/client";
 import { sendPasswordResetLink } from "@/components/auth/sendPasswordResetLink";
 import { Header } from "@/components/layout/Header";
@@ -265,18 +266,7 @@ export default function Settings() {
       if (profileError) throw profileError;
 
       if (personalGithubToken && !personalGithubToken.includes("•")) {
-        const { error: tokenError } = await supabase
-          .from("user_credentials")
-          .upsert(
-            {
-              user_id: user.id,
-              credential_type: "github_token",
-              credential_value: personalGithubToken,
-              team_id: null,
-            },
-            { onConflict: "user_id,credential_type,team_id" },
-          );
-        if (tokenError) throw tokenError;
+        await saveGithubToken(user.id, null, personalGithubToken);
       }
       toast.success("Personal GitHub sync settings saved");
       setConnectionStatus("idle");
@@ -357,18 +347,7 @@ export default function Settings() {
       }
 
       if (teamGithubToken && !teamGithubToken.includes("•")) {
-        const { error: tokenError } = await supabase
-          .from("user_credentials")
-          .upsert(
-            {
-              user_id: user.id,
-              credential_type: "github_token",
-              credential_value: teamGithubToken,
-              team_id: currentTeam.id,
-            },
-            { onConflict: "user_id,credential_type,team_id" },
-          );
-        if (tokenError) throw tokenError;
+        await saveGithubToken(user.id, currentTeam.id, teamGithubToken);
       }
       toast.success("Team GitHub sync settings saved");
       setTeamConnectionStatus("idle");

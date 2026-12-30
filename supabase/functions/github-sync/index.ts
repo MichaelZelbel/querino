@@ -484,8 +484,10 @@ Deno.serve(async (req) => {
       githubBranch = team.github_branch || "main";
       githubFolder = team.github_folder || "";
     } else {
-      // Personal sync - get profile settings
-      const { data: profile, error: profileError } = await supabase
+      // Personal sync - get profile settings. No signed-in user may read these
+      // columns (20260916130000), so the caller's own client got an error here
+      // and every personal sync ended in "Profile not found".
+      const { data: profile, error: profileError } = await supabaseAdmin
         .from("profiles")
         .select("github_repo, github_branch, github_folder")
         .eq("id", user.id)
